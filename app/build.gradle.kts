@@ -1,3 +1,5 @@
+import java.net.URL
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -48,7 +50,7 @@ tasks.register("downloadJarvisWakeAssets") {
         wakeAssetUrls.forEach { (name, source) ->
             val target = File(jarvisWakeAssets, name)
             if (!target.exists() || target.length() < 10000L) {
-                java.net.URL(source).openStream().use { input ->
+                URL(source).openStream().use { input ->
                     target.outputStream().use { output -> input.copyTo(output) }
                 }
             }
