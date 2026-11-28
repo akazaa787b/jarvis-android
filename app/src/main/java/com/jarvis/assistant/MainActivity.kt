@@ -448,17 +448,32 @@ private fun readScreen(c: Context): String {
     val text = c.getSharedPreferences("jarvis_screen", Context.MODE_PRIVATE).getString("visible_text", "").orEmpty()
     return if (text.isBlank()) "No screen text captured. Enable JARVIS Screen Awareness in Accessibility settings first." else "Screen text: " + text
 }
-private suspend fun askAi(key: String, prompt: String): String = withContext(Dispatchers.IO) {
+private suspend fun askAi(key: String, prompt: String, historyRaw: String): Pair<String, String> = withContext(Dispatchers.IO) {
     val messages = JSONArray()
-        .put(JSONObject().put("role", "system").put("content", "You are JARVIS, a concise helpful assistant. Reply in the user's language."))
-        .put(JSONObject().put("role", "user").put("content", prompt))
+        .put(JSONObject().put("role", "system").put("content", "You are JARVIS, a concise helpful assistant. Reply in the user's language. Use prior conversation only as context; do not claim actions were completed unless confirmed. Ask before sensitive actions."))
+    val previous = try { JSONArray(historyRaw) } catch (_: Exception) { JSONArray() }
+    val startIndex = maxOf(0, previous.length() - 12)
+    for (i in startIndex until previous.length()) {
+        val item = previous.optJSONObject(i) ?: continue
+        val role = item.optString("role")
+        val content = item.optString("content")
+        if ((role == "user" || role == "assistant") && content.isNotBlank()) {
+            messages.put(JSONObject().put("role", role).put("content", content.take(4000)))
+        }
+    }
+    messages.put(JSONObject().put("role", "user").put("content", prompt.take(4000)))
     val json = JSONObject().put("model", "gpt-4o-mini").put("messages", messages).toString()
     val body = json.toRequestBody("application/json; charset=utf-8".toMediaType())
     val request = Request.Builder().url("https://api.openai.com/v1/chat/completions").header("Authorization", "Bearer " + key).post(body).build()
     aiClient.newCall(request).execute().use { response ->
         val raw = response.body?.string().orEmpty()
         if (!response.isSuccessful) throw IllegalStateException("API returned HTTP " + response.code)
-        JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
+        val reply = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
+        val updated = JSONArray()
+        for (i in startIndex until previous.length()) updated.put(previous.getJSONObject(i))
+        updated.put(JSONObject().put("role", "user").put("content", prompt.take(4000)))
+        updated.put(JSONObject().put("role", "assistant").put("content", reply.take(4000)))
+        Pair(reply, updated.toString())
     }
 }
 
