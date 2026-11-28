@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -179,7 +180,7 @@ internal fun OcrPanel() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         Text("Screenshot & photo text recognition", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text("Select an image from your gallery. Text recognition runs on-device using the Latin model; Bengali OCR is not included in this build.", style = MaterialTheme.typography.bodySmall)
-        Button(enabled = !processing, onClick = { picker.launch(ActivityResultContracts.PickVisualMedia.ImageOnly) }, modifier = Modifier.fillMaxWidth()) {
+        Button(enabled = !processing, onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth()) {
             Text(if (processing) "Reading…" else "Choose image for OCR")
         }
         Text(status, style = MaterialTheme.typography.bodySmall)
@@ -251,7 +252,7 @@ private fun readReminders(raw: String): List<JarvisReminder> = try {
     (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { JarvisReminder(it.optString("id"), it.optString("title"), it.optLong("trigger_at")) } }
 } catch (_: Exception) { emptyList() }
 
-private fun appendJarvisHistory(context: Context, category: String, detail: String, success: Boolean) {
+internal fun appendJarvisHistory(context: Context, category: String, detail: String, success: Boolean) {
     val prefs = context.getSharedPreferences("jarvis_activity", Context.MODE_PRIVATE)
     val old = try { JSONArray(prefs.getString("events", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
     val next = JSONArray()
