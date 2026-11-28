@@ -283,6 +283,8 @@ private fun JarvisScreen() {
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Thinking…" else "Ask JARVIS") }
                 Card(Modifier.fillMaxWidth()) { Text(answer, Modifier.padding(14.dp)) }
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                TaskPlannerPanel(apiKey = apiKey, bangla = bangla, onSpeak = { say(it) })
                 TextButton(onClick = { showAiSetup = !showAiSetup }) { Text(if (showAiSetup) "Hide AI setup" else "Set up AI conversation") }
                 if (showAiSetup) {
                     OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text("OpenAI API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
