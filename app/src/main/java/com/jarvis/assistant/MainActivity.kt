@@ -74,11 +74,7 @@ private fun JarvisScreen() {
         tts.setLanguage(if (bangla) Locale.forLanguageTag("bn-BD") else Locale.US)
         tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
     }
-    fun runCommand(spoken: String) {
-        lastCommand = spoken
-        status = handleCommand(context, spoken, { torchOn = it }, { pending = it }, { contactPermission.launch(Manifest.permission.READ_CONTACTS) })
-        say(status)
-    }
+    var runCommand: (String) -> Unit = {}
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         status = if (it) "Microphone enabled. Tap Speak again." else "Microphone permission is required."
@@ -86,6 +82,12 @@ private fun JarvisScreen() {
     val contactPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         status = if (it) "Contacts access enabled. Repeat your command." else "Contacts permission was denied."
     }
+    runCommand = { spoken ->
+        lastCommand = spoken
+        status = handleCommand(context, spoken, { torchOn = it }, { pending = it }, { contactPermission.launch(Manifest.permission.READ_CONTACTS) })
+        say(status)
+    }
+
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!text.isNullOrBlank()) runCommand(text) else status = "I didn't catch that. Try again."
