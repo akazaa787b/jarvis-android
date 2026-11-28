@@ -69,6 +69,7 @@ private fun JarvisScreen() {
     var pending by remember { mutableStateOf<PendingAction?>(null) }
     var question by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("AI conversation is ready once you add your API key.") }
+    var conversationHistory by remember { mutableStateOf(prefs.getString("conversation_history", "[]") ?: "[]") }
     var apiKey by remember { mutableStateOf(prefs.getString("ai_key", "") ?: "") }
     var showAiSetup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -276,13 +277,29 @@ private fun JarvisScreen() {
                     else {
                         busy = true
                         scope.launch {
-                            answer = try { askAi(apiKey, prompt) } catch (e: Exception) { "AI error: " + (e.message ?: "check internet or API key") }
+                            try {
+                                val result = askAi(apiKey, prompt, conversationHistory)
+                                answer = result.first
+                                conversationHistory = result.second
+                                prefs.edit().putString("conversation_history", conversationHistory).apply()
+                            } catch (e: Exception) {
+                                answer = "AI error: " + (e.message ?: "check internet or API key")
+                            }
                             busy = false
+                            appendJarvisHistory(context, "AI conversation", if (answer.startsWith("AI error:")) answer else "Answered: " + prompt.take(120), !answer.startsWith("AI error:"))
                             say(answer)
                         }
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Thinking…" else "Ask JARVIS") }
                 Card(Modifier.fillMaxWidth()) { Text(answer, Modifier.padding(14.dp)) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = {
+                        conversationHistory = "[]"
+                        prefs.edit().remove("conversation_history").apply()
+                        answer = "Conversation memory cleared."
+                    }) { Text("Clear conversation memory") }
+                }
+                Text("Recent conversation is saved locally on this phone and sent as context when you chat. Clear it whenever you want.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 TaskPlannerPanel(apiKey = apiKey, bangla = bangla, onSpeak = { say(it) })
                 TextButton(onClick = { showAiSetup = !showAiSetup }) { Text(if (showAiSetup) "Hide AI setup" else "Set up AI conversation") }
