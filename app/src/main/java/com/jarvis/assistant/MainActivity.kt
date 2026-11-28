@@ -70,7 +70,7 @@ private fun JarvisScreen() {
     var question by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("AI conversation is ready once you add your API key.") }
     var conversationHistory by remember { mutableStateOf(prefs.getString("conversation_history", "[]") ?: "[]") }
-    var apiKey by remember { mutableStateOf(loadSecureApiKey(context, prefs)) }
+    var apiKey by remember { mutableStateOf(loadSecureGeminiApiKey(context)) }
     var showAiSetup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var wakeEnabled by remember { mutableStateOf(false) }
@@ -236,7 +236,7 @@ private fun JarvisScreen() {
                         capturedPhoto = photo
                         status = "Photo captured. JARVIS is starting visual research."
                         if (apiKey.isBlank()) {
-                            answer = "Photo captured. Add your OpenAI API key in AI setup, then tap Research this photo."
+                            answer = "Photo captured. Add your Gemini API key in AI setup, then tap Research this photo."
                         } else {
                             busy = true
                             answer = "Analyzing the photo and searching the web…"
@@ -266,7 +266,7 @@ private fun JarvisScreen() {
                                 }
                             }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Researching…" else "Research this photo") }
                             TextButton(onClick = { capturedPhoto = null }) { Text("Discard photo") }
-                            if (apiKey.isBlank()) Text("Add your OpenAI API key in AI setup to use photo research.", style = MaterialTheme.typography.bodySmall)
+                            if (apiKey.isBlank()) Text("Add your Gemini API key in AI setup to use photo research.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -276,7 +276,7 @@ private fun JarvisScreen() {
                 Button(enabled = !busy && question.isNotBlank(), onClick = {
                     val prompt = question.trim()
                     question = ""
-                    if (apiKey.isBlank()) answer = "Tap AI setup and add your OpenAI API key to activate AI chat."
+                    if (apiKey.isBlank()) answer = "Tap AI setup and add your Gemini API key to activate AI chat."
                     else {
                         busy = true
                         scope.launch {
@@ -309,12 +309,12 @@ private fun JarvisScreen() {
                 TaskPlannerPanel(apiKey = apiKey, bangla = bangla, onSpeak = { say(it) })
                 TextButton(onClick = { showAiSetup = !showAiSetup }) { Text(if (showAiSetup) "Hide AI setup" else "Set up AI conversation") }
                 if (showAiSetup) {
-                    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text("OpenAI API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Gemini API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { try { SecurePreferences.put(context, "openai_api_key", apiKey.trim()); prefs.edit().remove("ai_key").apply(); status = "API key encrypted and saved on this phone." } catch (e: Exception) { status = "Could not securely save API key: ${e.message ?: "keystore error"}" } }, modifier = Modifier.weight(1f)) { Text("Save key") }
-                        OutlinedButton(onClick = { apiKey = ""; SecurePreferences.remove(context, "openai_api_key"); prefs.edit().remove("ai_key").apply(); status = "API key cleared." }, modifier = Modifier.weight(1f)) { Text("Clear key") }
+                        Button(onClick = { try { SecurePreferences.put(context, "gemini_api_key", apiKey.trim()); prefs.edit().remove("ai_key").apply(); status = "Gemini API key encrypted and saved on this phone." } catch (e: Exception) { status = "Could not securely save API key: ${e.message ?: "keystore error"}" } }, modifier = Modifier.weight(1f)) { Text("Save key") }
+                        OutlinedButton(onClick = { apiKey = ""; SecurePreferences.remove(context, "gemini_api_key"); prefs.edit().remove("ai_key").apply(); status = "API key cleared." }, modifier = Modifier.weight(1f)) { Text("Clear key") }
                     }
-                    Text("An API key is required. API usage may cost money. Keep your key private.", style = MaterialTheme.typography.bodySmall)
+                    Text("Gemini free-tier access is subject to quotas and availability. Google may use free-tier submitted data to improve its products. Keep your key private.", style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 PersonalWorkspacePanel()
@@ -476,34 +476,30 @@ private fun readScreen(c: Context): String {
     return if (text.isBlank()) "No screen text captured. Enable JARVIS Screen Awareness in Accessibility settings first." else "Screen text: " + text
 }
 private suspend fun askAi(key: String, prompt: String, historyRaw: String): Pair<String, String> = withContext(Dispatchers.IO) {
-    val messages = JSONArray()
-        .put(JSONObject().put("role", "system").put("content", "You are JARVIS, a concise helpful assistant. Reply in the user's language. Use prior conversation only as context; do not claim actions were completed unless confirmed. Ask before sensitive actions."))
     val previous = try { JSONArray(historyRaw) } catch (_: Exception) { JSONArray() }
     val startIndex = maxOf(0, previous.length() - 12)
-    for (i in startIndex until previous.length()) {
-        val item = previous.optJSONObject(i) ?: continue
-        val role = item.optString("role")
-        val content = item.optString("content")
-        if ((role == "user" || role == "assistant") && content.isNotBlank()) {
-            messages.put(JSONObject().put("role", role).put("content", content.take(4000)))
+    val transcript = buildString {
+        append("You are JARVIS, a concise helpful personal assistant. Reply in the user's language. Use the conversation history as context. Do not claim actions were completed unless confirmed. Ask before sensitive actions.\\n\\n")
+        for (i in startIndex until previous.length()) {
+            val item = previous.optJSONObject(i) ?: continue
+            val role = item.optString("role")
+            val content = item.optString("content")
+            if ((role == "user" || role == "assistant") && content.isNotBlank()) {
+                append(if (role == "user") "User: " else "JARVIS: ")
+                append(content.take(2500))
+                append("\\n")
+            }
         }
+        append("User: ")
+        append(prompt.take(4000))
     }
-    messages.put(JSONObject().put("role", "user").put("content", prompt.take(4000)))
-    val json = JSONObject().put("model", "gpt-4o-mini").put("messages", messages).toString()
-    val body = json.toRequestBody("application/json; charset=utf-8".toMediaType())
-    val request = Request.Builder().url("https://api.openai.com/v1/chat/completions").header("Authorization", "Bearer " + key).post(body).build()
-    aiClient.newCall(request).execute().use { response ->
-        val raw = response.body?.string().orEmpty()
-        if (!response.isSuccessful) throw IllegalStateException("API returned HTTP " + response.code)
-        val reply = JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
-        val updated = JSONArray()
-        for (i in startIndex until previous.length()) updated.put(previous.getJSONObject(i))
-        updated.put(JSONObject().put("role", "user").put("content", prompt.take(4000)))
-        updated.put(JSONObject().put("role", "assistant").put("content", reply.take(4000)))
-        Pair(reply, updated.toString())
-    }
+    val reply = GeminiApi.generate(key, transcript)
+    val updated = JSONArray()
+    for (i in startIndex until previous.length()) updated.put(previous.getJSONObject(i))
+    updated.put(JSONObject().put("role", "user").put("content", prompt.take(4000)))
+    updated.put(JSONObject().put("role", "assistant").put("content", reply.take(4000)))
+    Pair(reply, updated.toString())
 }
-
 
 @Composable
 private fun CameraPanel(onClose: () -> Unit, onCaptured: (Bitmap) -> Unit) {
@@ -550,49 +546,17 @@ private fun CameraPanel(onClose: () -> Unit, onCaptured: (Bitmap) -> Unit) {
         }
     }
 }
-
 private suspend fun researchImage(key: String, bitmap: Bitmap, prompt: String): String = withContext(Dispatchers.IO) {
     val scaled = if (bitmap.width > 1600 || bitmap.height > 1600) {
         val ratio = minOf(1600f / bitmap.width, 1600f / bitmap.height)
         Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt(), true)
     } else bitmap
     val bytes = java.io.ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
-    val dataUrl = "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-    val content = JSONArray()
-        .put(JSONObject().put("type", "input_text").put("text", "You are JARVIS, a visual research assistant. Identify the subject cautiously, then use web search to verify and research it. Explain what it is, evidence and useful details, specifications or price if relevant, caveats, and practical next steps. Cite source URLs. User request: " + prompt))
-        .put(JSONObject().put("type", "input_image").put("image_url", dataUrl).put("detail", "high"))
-    val input = JSONArray().put(JSONObject().put("role", "user").put("content", content))
-    val tools = JSONArray().put(JSONObject().put("type", "web_search"))
-    val payload = JSONObject().put("model", "gpt-5.4").put("tools", tools).put("tool_choice", "required").put("input", input).toString()
-    val request = Request.Builder().url("https://api.openai.com/v1/responses").header("Authorization", "Bearer " + key)
-        .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-    aiClient.newCall(request).execute().use { response ->
-        val raw = response.body?.string().orEmpty()
-        if (!response.isSuccessful) throw IllegalStateException("API HTTP " + response.code + ": " + raw.take(350))
-        val output = JSONObject(raw).optJSONArray("output") ?: JSONArray()
-        val answers = mutableListOf<String>()
-        val urls = linkedSetOf<String>()
-        for (i in 0 until output.length()) {
-            val item = output.optJSONObject(i) ?: continue
-            if (item.optString("type") != "message") continue
-            val parts = item.optJSONArray("content") ?: continue
-            for (j in 0 until parts.length()) {
-                val part = parts.optJSONObject(j) ?: continue
-                if (part.optString("type") == "output_text") {
-                    answers.add(part.optString("text"))
-                    val annotations = part.optJSONArray("annotations") ?: JSONArray()
-                    for (k in 0 until annotations.length()) {
-                        val ann = annotations.optJSONObject(k) ?: continue
-                        if (ann.optString("type") == "url_citation") {
-                            val url = ann.optString("url")
-                            if (url.startsWith("https://") || url.startsWith("http://")) urls.add("- " + ann.optString("title", url) + ": " + url)
-                        }
-                    }
-                }
-            }
-        }
-        val answer = answers.joinToString("\n\n").trim()
-        if (answer.isBlank()) throw IllegalStateException("No research text was returned.")
-        if (urls.isNotEmpty()) answer + "\n\nSources:\n" + urls.joinToString("\n") else answer
-    }
+    val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    GeminiApi.generate(
+        apiKey = key,
+        prompt = "You are JARVIS, a visual research assistant. Identify the subject cautiously. Use Google Search grounding when available to verify useful details, specifications, typical uses and approximate price if relevant. Cite the sources returned by search grounding. Be clear when something cannot be verified. User request: $prompt",
+        imageBase64 = base64,
+        googleSearch = true
+    )
 }
