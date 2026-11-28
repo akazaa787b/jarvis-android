@@ -294,6 +294,12 @@ private fun JarvisScreen() {
                     }
                     Text("An API key is required. API usage may cost money. Keep your key private.", style = MaterialTheme.typography.bodySmall)
                 }
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                PersonalWorkspacePanel()
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                AppLauncherPanel()
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                OcrPanel()
                 Text("Commands: Call Alex • WhatsApp Alex message Hello • volume up • flashlight on • silent mode • open settings • read screen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(24.dp))
             }
