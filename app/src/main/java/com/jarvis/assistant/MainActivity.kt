@@ -420,3 +420,96 @@ private suspend fun askAi(key: String, prompt: String): String = withContext(Dis
         JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
     }
 }
+
+
+@Composable
+private fun CameraPanel(onClose: () -> Unit, onCaptured: (Bitmap) -> Unit) {
+    val context = LocalContext.current
+    val activity = context as? androidx.lifecycle.LifecycleOwner
+    val previewView = remember { androidx.camera.view.PreviewView(context) }
+    val imageCapture = remember { androidx.camera.core.ImageCapture.Builder().setCaptureMode(androidx.camera.core.ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
+    var cameraReady by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(activity) {
+        val future = androidx.camera.lifecycle.ProcessCameraProvider.getInstance(context)
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        future.addListener({
+            try {
+                val provider = future.get()
+                val preview = androidx.camera.core.Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+                provider.unbindAll()
+                provider.bindToLifecycle(activity ?: throw IllegalStateException("Camera lifecycle unavailable"), androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+                cameraReady = true
+            } catch (e: Exception) { cameraError = e.message ?: "Unable to start camera." }
+        }, androidx.core.content.ContextCompat.getMainExecutor(context))
+        onDispose { try { future.get().unbindAll() } catch (_: Exception) {}; executor.shutdown() }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("● LIVE CAMERA ACTIVE", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = onClose) { Text("Stop camera") }
+            }
+            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxWidth().height(300.dp))
+            if (cameraError != null) Text("Camera error: " + cameraError)
+            Text("The camera is active only while this panel is open. Your photo stays on the phone until you choose Research.")
+            Button(enabled = cameraReady, onClick = {
+                val file = java.io.File(context.cacheDir, "jarvis_photo_${System.currentTimeMillis()}.jpg")
+                val options = androidx.camera.core.ImageCapture.OutputFileOptions.Builder(file).build()
+                imageCapture.takePicture(options, androidx.core.content.ContextCompat.getMainExecutor(context), object : androidx.camera.core.ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(result: androidx.camera.core.ImageCapture.OutputFileResults) {
+                        val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                        if (bitmap != null) { onCaptured(bitmap); onClose() } else cameraError = "Could not read the captured photo."
+                    }
+                    override fun onError(exception: androidx.camera.core.ImageCaptureException) { cameraError = exception.message ?: "Photo capture failed." }
+                })
+            }, modifier = Modifier.fillMaxWidth()) { Text("Capture photo") }
+        }
+    }
+}
+
+private suspend fun researchImage(key: String, bitmap: Bitmap, prompt: String): String = withContext(Dispatchers.IO) {
+    val scaled = if (bitmap.width > 1600 || bitmap.height > 1600) {
+        val ratio = minOf(1600f / bitmap.width, 1600f / bitmap.height)
+        Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt(), true)
+    } else bitmap
+    val bytes = java.io.ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+    val dataUrl = "data:image/jpeg;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    val content = JSONArray()
+        .put(JSONObject().put("type", "input_text").put("text", "You are JARVIS, a visual research assistant. Identify the subject cautiously, then use web search to verify and research it. Explain what it is, evidence and useful details, specifications or price if relevant, caveats, and practical next steps. Cite source URLs. User request: " + prompt))
+        .put(JSONObject().put("type", "input_image").put("image_url", dataUrl).put("detail", "high"))
+    val input = JSONArray().put(JSONObject().put("role", "user").put("content", content))
+    val tools = JSONArray().put(JSONObject().put("type", "web_search"))
+    val payload = JSONObject().put("model", "gpt-5.4").put("tools", tools).put("tool_choice", "required").put("input", input).toString()
+    val request = Request.Builder().url("https://api.openai.com/v1/responses").header("Authorization", "Bearer " + key)
+        .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+    aiClient.newCall(request).execute().use { response ->
+        val raw = response.body?.string().orEmpty()
+        if (!response.isSuccessful) throw IllegalStateException("API HTTP " + response.code + ": " + raw.take(350))
+        val output = JSONObject(raw).optJSONArray("output") ?: JSONArray()
+        val answers = mutableListOf<String>()
+        val urls = linkedSetOf<String>()
+        for (i in 0 until output.length()) {
+            val item = output.optJSONObject(i) ?: continue
+            if (item.optString("type") != "message") continue
+            val parts = item.optJSONArray("content") ?: continue
+            for (j in 0 until parts.length()) {
+                val part = parts.optJSONObject(j) ?: continue
+                if (part.optString("type") == "output_text") {
+                    answers.add(part.optString("text"))
+                    val annotations = part.optJSONArray("annotations") ?: JSONArray()
+                    for (k in 0 until annotations.length()) {
+                        val ann = annotations.optJSONObject(k) ?: continue
+                        if (ann.optString("type") == "url_citation") {
+                            val url = ann.optString("url")
+                            if (url.startsWith("https://") || url.startsWith("http://")) urls.add("- " + ann.optString("title", url) + ": " + url)
+                        }
+                    }
+                }
+            }
+        }
+        val answer = answers.joinToString("\n\n").trim()
+        if (answer.isBlank()) throw IllegalStateException("No research text was returned.")
+        if (urls.isNotEmpty()) answer + "\n\nSources:\n" + urls.joinToString("\n") else answer
+    }
+}
