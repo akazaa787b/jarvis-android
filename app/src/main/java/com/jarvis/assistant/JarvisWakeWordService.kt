@@ -54,34 +54,36 @@ class JarvisWakeWordService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
         if (engine == null) {
-            try {
-                val detector = WakeWordEngine(
-                    applicationContext,
-                    listOf(WakeWordModel("Hey JARVIS", "hey_jarvis_v0.1.onnx", 0.5f)),
-                    DetectionMode.SINGLE_BEST,
-                    5000L,
-                    scope
-                )
-                engine = detector
-                scope.launch {
-                    detector.detections.collect {
-                        detector.stop()
-                        detector.release()
-                        engine = null
-                        getSharedPreferences("jarvis_private", MODE_PRIVATE).edit().putBoolean("wake_listening", false).apply()
-                        sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
-                        val manager = getSystemService(NotificationManager::class.java)
-                        manager.notify(NOTIFICATION_ID, notification("Hey JARVIS heard you", "Tap here to give your command."))
-                        stopForeground(STOP_FOREGROUND_DETACH)
-                        stopSelf()
+            scope.launch {
+                try {
+                    val detector = WakeWordEngine(
+                        applicationContext,
+                        listOf(WakeWordModel("Hey JARVIS", "hey_jarvis_v0.1.onnx", 0.5f)),
+                        DetectionMode.SINGLE_BEST,
+                        5000L,
+                        scope
+                    )
+                    engine = detector
+                    launch {
+                        detector.detections.collect {
+                            detector.stop()
+                            detector.release()
+                            engine = null
+                            getSharedPreferences("jarvis_private", MODE_PRIVATE).edit().putBoolean("wake_listening", false).apply()
+                            sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
+                            val manager = getSystemService(NotificationManager::class.java)
+                            manager.notify(NOTIFICATION_ID, notification("Hey JARVIS heard you", "Tap here to give your command."))
+                            stopForeground(STOP_FOREGROUND_DETACH)
+                            stopSelf()
+                        }
                     }
+                    detector.start()
+                    getSharedPreferences("jarvis_private", MODE_PRIVATE).edit().putBoolean("wake_listening", true).apply()
+                } catch (_: Exception) {
+                    getSharedPreferences("jarvis_private", MODE_PRIVATE).edit().putBoolean("wake_listening", false).apply()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
                 }
-                detector.start()
-                getSharedPreferences("jarvis_private", MODE_PRIVATE).edit().putBoolean("wake_listening", true).apply()
-            } catch (_: Exception) {
-                getSharedPreferences("jarvis_private", MODE_PRIVATE).edit().putBoolean("wake_listening", false).apply()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
             }
         }
         return START_NOT_STICKY
