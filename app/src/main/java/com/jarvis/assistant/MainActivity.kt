@@ -303,6 +303,8 @@ private fun JarvisScreen() {
                 }
                 Text("Recent conversation is saved locally on this phone and sent as context when you chat. Clear it whenever you want.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                DailyBriefingPanel()
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 TaskPlannerPanel(apiKey = apiKey, bangla = bangla, onSpeak = { say(it) })
                 TextButton(onClick = { showAiSetup = !showAiSetup }) { Text(if (showAiSetup) "Hide AI setup" else "Set up AI conversation") }
                 if (showAiSetup) {
