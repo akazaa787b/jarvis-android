@@ -62,6 +62,62 @@ private data class JarvisNote(val id: String, val title: String, val body: Strin
 private data class JarvisReminder(val id: String, val title: String, val triggerAt: Long)
 
 @Composable
+internal fun DailyBriefingPanel() {
+    val context = LocalContext.current
+    var refresh by remember { mutableStateOf(0) }
+    val today = java.text.DateFormat.getDateInstance(java.text.DateFormat.FULL).format(java.util.Date())
+    val reminderArray = remember(refresh) {
+        val raw = context.getSharedPreferences("jarvis_workspace", Context.MODE_PRIVATE).getString("reminders", "[]") ?: "[]"
+        try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+    }
+    val taskArray = remember(refresh) {
+        val raw = context.getSharedPreferences("jarvis_tasks", Context.MODE_PRIVATE).getString("task_list", "[]") ?: "[]"
+        try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+    }
+    val notesArray = remember(refresh) {
+        val raw = context.getSharedPreferences("jarvis_workspace", Context.MODE_PRIVATE).getString("notes", "[]") ?: "[]"
+        try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+    }
+    val now = System.currentTimeMillis()
+    val upcoming = (0 until reminderArray.length()).mapNotNull { reminderArray.optJSONObject(it) }
+        .filter { it.optLong("trigger_at") >= now }
+        .sortedBy { it.optLong("trigger_at") }.take(5)
+    val activeTasks = (0 until taskArray.length()).mapNotNull { taskArray.optJSONObject(it) }
+        .filter { task ->
+            val steps = task.optJSONArray("steps") ?: JSONArray()
+            (0 until steps.length()).any { !steps.optJSONObject(it)?.optBoolean("done", false).orFalse() }
+        }.take(5)
+    val latestNotes = (0 until notesArray.length()).mapNotNull { notesArray.optJSONObject(it) }.take(3)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("JARVIS daily briefing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { refresh++ }) { Text("Refresh") }
+            }
+            Text(today, style = MaterialTheme.typography.bodySmall)
+            Text("Upcoming reminders", fontWeight = FontWeight.Bold)
+            if (upcoming.isEmpty()) Text("No upcoming reminders.", style = MaterialTheme.typography.bodySmall)
+            upcoming.forEach {
+                Text("• ${it.optString("title")} — ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.optLong("trigger_at")))}", style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Open tasks", fontWeight = FontWeight.Bold)
+            if (activeTasks.isEmpty()) Text("No open tasks. You're clear.", style = MaterialTheme.typography.bodySmall)
+            activeTasks.forEach { task ->
+                val steps = task.optJSONArray("steps") ?: JSONArray()
+                val done = (0 until steps.length()).count { steps.optJSONObject(it)?.optBoolean("done", false) == true }
+                Text("• ${task.optString("title")} — $done/${steps.length()} steps", style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Recent notes", fontWeight = FontWeight.Bold)
+            if (latestNotes.isEmpty()) Text("No saved notes.", style = MaterialTheme.typography.bodySmall)
+            latestNotes.forEach { Text("• ${it.optString("title")}: ${it.optString("body").take(100)}", style = MaterialTheme.typography.bodySmall) }
+            Text("This briefing is generated locally from your saved JARVIS data; nothing is uploaded.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun Boolean?.orFalse(): Boolean = this ?: false
+
+@Composable
 internal fun PersonalWorkspacePanel() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("jarvis_workspace", Context.MODE_PRIVATE) }
