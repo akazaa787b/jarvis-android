@@ -291,3 +291,13 @@ private fun readActivityEvents(raw: String): List<JarvisActivityEvent> = try {
         array.optJSONObject(i)?.let { JarvisActivityEvent(it.optLong("time"), it.optString("category"), it.optString("detail"), it.optBoolean("success")) }
     }
 } catch (_: Exception) { emptyList() }
+
+class JarvisBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        val raw = context.getSharedPreferences("jarvis_workspace", Context.MODE_PRIVATE).getString("reminders", "[]") ?: "[]"
+        val items = readReminders(raw)
+        val now = System.currentTimeMillis()
+        items.filter { it.triggerAt > now }.forEach { scheduleJarvisReminder(context, it) }
+    }
+}
