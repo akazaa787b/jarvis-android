@@ -44,3 +44,10 @@ An Android personal-assistant prototype for the Samsung Galaxy A35 and Android 1
 
 ## Wake-word model attribution and license
 The Android wake-word runtime uses Re-MENTIA's openWakeWord Android library (Apache-2.0). The “Hey Jarvis” ONNX classifier and its OpenWakeWord embedding/mel-spectrogram assets are from the OpenWakeWord v0.5.1 release and are licensed CC BY-NC-SA 4.0. They are fetched from the pinned upstream release during the build; this model is for personal, non-commercial use only. See https://github.com/dscripka/openWakeWord and https://github.com/Re-MENTIA/openwakeword-android-kt for source and notices.
+
+
+## Camera intelligence (0.4.0)
+- CameraX live preview is started only after the user opens the camera panel and grants CAMERA permission. A visible LIVE CAMERA ACTIVE label and Stop camera control are shown while preview is active.
+- Capture a photo, review it, optionally edit the research question, then explicitly tap Research this photo. Only then is the selected image uploaded to the OpenAI Responses API for visual analysis and web search.
+- Image research requires internet access and the user's own API key. Image input, model tokens, and web search may incur API charges. Do not photograph private, sensitive, or other people's information without permission.
+- Live camera mode in this version is a manual preview and capture mode, not continuous AI video understanding. Stop camera closes the preview.
