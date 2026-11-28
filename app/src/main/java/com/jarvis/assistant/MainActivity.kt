@@ -309,12 +309,19 @@ private fun findContact(c: Context, name: String): ContactMatch? {
     }
     return found.distinctBy { it.phone }.singleOrNull()
 }
-private fun placeCall(c: Context, phone: String): String = try {
-    if (ContextCompat.checkSelfPermission(c, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) return "Phone permission is required before calling."
-    c.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(phone))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    "Calling now."
-} catch (_: SecurityException) { "Android blocked the call. No call was placed." }
-  catch (_: Exception) { "Could not start the call." }
+private fun placeCall(c: Context, phone: String): String {
+    if (ContextCompat.checkSelfPermission(c, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+        return "Phone permission is required before calling."
+    }
+    return try {
+        c.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(phone))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        "Calling now."
+    } catch (_: SecurityException) {
+        "Android blocked the call. No call was placed."
+    } catch (_: Exception) {
+        "Could not start the call."
+    }
+}
 private fun openWhatsApp(c: Context, phone: String, message: String): String = try {
     val digits = phone.filter { it.isDigit() }
     c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + digits + "?text=" + Uri.encode(message))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
