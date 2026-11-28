@@ -233,7 +233,7 @@ internal fun OcrPanel() {
                         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                         try {
                             val result = withContext(Dispatchers.IO) { recognizer.process(image).awaitJarvisTask() }
-                            extracted = result
+                            extracted = result.text
                         } finally { recognizer.close() }
                     } else {
                         val bitmap = withContext(Dispatchers.IO) {
