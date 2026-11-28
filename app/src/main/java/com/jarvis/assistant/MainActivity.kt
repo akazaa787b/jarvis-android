@@ -183,6 +183,7 @@ private fun JarvisScreen() {
                     } else {
                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (bangla) "bn-BD" else "en-US")
                             putExtra(RecognizerIntent.EXTRA_PROMPT, if (bangla) "JARVIS-কে নির্দেশ দিন" else "Speak to JARVIS")
                         }
