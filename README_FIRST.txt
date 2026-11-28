@@ -100,3 +100,7 @@ The Android wake-word runtime uses Re-MENTIA's openWakeWord Android library (Apa
 - The home screen includes a local daily briefing with upcoming reminders, open task progress, and recent notes.
 - Briefing data is read from app-private local storage only; it is not uploaded to the AI service.
 - Refresh the briefing after changing tasks, reminders, or notes.
+
+
+## JARVIS 1.2.0 test-candidate scope
+See RELEASE_ROADMAP.md for the staged 0.7–1.2 checklist and explicit deferred items. This build is not production-certified. In particular, fully offline general AI, fully offline bilingual speech recognition, unrestricted cross-app automation, and live video AI are not included. Offline commands, local OCR, wake-word detection, reminders, task planning, app launching, camera capture/research, and confirmation controls are included as described above.
