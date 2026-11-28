@@ -228,7 +228,22 @@ private fun JarvisScreen() {
                 Text("Capture a photo and JARVIS will identify it and research details online. Nothing is uploaded until you press Research.", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { if (cameraPermissionGranted) cameraOpen = true else cameraPermission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("📷 Open camera / Live view") }
                 if (cameraOpen) {
-                    CameraPanel(onClose = { cameraOpen = false }, onCaptured = { capturedPhoto = it; status = "Photo captured. Review it before research." })
+                    CameraPanel(onClose = { cameraOpen = false }, onCaptured = { photo ->
+                        capturedPhoto = photo
+                        status = "Photo captured. JARVIS is starting visual research."
+                        if (apiKey.isBlank()) {
+                            answer = "Photo captured. Add your OpenAI API key in AI setup, then tap Research this photo."
+                        } else {
+                            busy = true
+                            answer = "Analyzing the photo and searching the web…"
+                            scope.launch {
+                                answer = try { researchImage(apiKey, photo, researchPrompt) } catch (e: Exception) { "Research error: " + (e.message ?: "check internet, API key, and model access") }
+                                busy = false
+                                status = "Photo research finished."
+                                say(answer.take(3000))
+                            }
+                        }
+                    })
                 }
                 capturedPhoto?.let { photo ->
                     Card(Modifier.fillMaxWidth()) {
