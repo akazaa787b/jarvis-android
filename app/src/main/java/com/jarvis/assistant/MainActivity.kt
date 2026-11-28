@@ -555,7 +555,7 @@ private suspend fun researchImage(key: String, bitmap: Bitmap, prompt: String): 
     val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
     GeminiApi.generate(
         apiKey = key,
-        prompt = "You are JARVIS, a visual research assistant. Identify the subject cautiously. Use Google Search grounding when available to verify useful details, specifications, typical uses and approximate price if relevant. Cite the sources returned by search grounding. Be clear when something cannot be verified. User request: $prompt",
+        prompt = "You are JARVIS, a visual research assistant. Identify the subject cautiously. Use your visual understanding to identify the subject and explain likely details, specifications and typical uses. Do not invent current prices or claim live web verification; clearly state what cannot be verified. User request: $prompt",
         imageBase64 = base64,
         googleSearch = true
     )
