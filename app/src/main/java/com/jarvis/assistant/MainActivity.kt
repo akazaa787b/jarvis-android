@@ -76,7 +76,7 @@ private fun JarvisScreen() {
     }
     fun runCommand(spoken: String) {
         lastCommand = spoken
-        status = handleCommand(context, spoken, { torchOn = it }, { pending = it })
+        status = handleCommand(context, spoken, { torchOn = it }, { pending = it }, { contactPermission.launch(Manifest.permission.READ_CONTACTS) })
         say(status)
     }
 
@@ -182,12 +182,12 @@ private fun JarvisScreen() {
     }
 }
 
-private fun handleCommand(context: Context, raw: String, torch: (Boolean) -> Unit, confirm: (PendingAction) -> Unit): String {
+private fun handleCommand(context: Context, raw: String, torch: (Boolean) -> Unit, confirm: (PendingAction) -> Unit, askContacts: () -> Unit): String {
     val command = raw.trim()
     val lower = command.lowercase(Locale.ROOT)
     if (lower.startsWith("call ") || lower.startsWith("phone ") || lower.startsWith("dial ")) {
         val name = command.substringAfter(' ').trim()
-        if (!hasContacts(context)) return "Grant Contacts permission, then repeat the call command."
+        if (!hasContacts(context)) { askContacts(); return "Allow Contacts permission, then repeat the call command." }
         val contact = findContact(context, name) ?: return "No unique saved contact found for " + name
         confirm(PendingAction("Confirm call", "Open dialer for " + contact.name + " (" + contact.phone + ")? You must tap Call.", { openDialer(context, contact.phone) }))
         return "Confirm the call to " + contact.name
@@ -198,7 +198,7 @@ private fun handleCommand(context: Context, raw: String, torch: (Boolean) -> Uni
         val name = payload.substring(0, marker.range.first).trim()
         val message = payload.substring(marker.range.last + 1).trim()
         if (name.isBlank() || message.isBlank()) return "Include a contact name and message."
-        if (!hasContacts(context)) return "Grant Contacts permission, then repeat the WhatsApp command."
+        if (!hasContacts(context)) { askContacts(); return "Allow Contacts permission, then repeat the WhatsApp command." }
         val contact = findContact(context, name) ?: return "No unique saved contact found for " + name
         confirm(PendingAction("Confirm WhatsApp", "Open " + contact.name + " with message:\\n\\n" + message + "\\n\\nYou must tap Send in WhatsApp.", { openWhatsApp(context, contact.phone, message) }))
         return "Confirm the WhatsApp message to " + contact.name
