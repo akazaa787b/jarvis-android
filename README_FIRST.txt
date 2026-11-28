@@ -94,3 +94,9 @@ The Android wake-word runtime uses Re-MENTIA's openWakeWord Android library (Apa
 - Bengali and English Tesseract fast models are downloaded from a pinned official tessdata_fast commit on first use, then checked against GitHub's published Git blob SHA-1 and exact byte length before installation.
 - OCR runs locally. The selected image is not uploaded by this OCR feature. The first Bengali OCR run requires internet to download about 5 MB of language data; later runs work offline.
 - Tesseract4Android is Apache-2.0; its bundled native dependencies retain their own notices. Bengali/English traineddata is Apache-2.0. See THIRD_PARTY_NOTICES.md.
+
+
+## Daily briefing (0.9.0)
+- The home screen includes a local daily briefing with upcoming reminders, open task progress, and recent notes.
+- Briefing data is read from app-private local storage only; it is not uploaded to the AI service.
+- Refresh the briefing after changing tasks, reminders, or notes.
