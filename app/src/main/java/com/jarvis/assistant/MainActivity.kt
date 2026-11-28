@@ -210,6 +210,8 @@ private fun JarvisScreen() {
                     FilterChip(selected = bangla, onClick = { bangla = true }, label = { Text("বাংলা") })
                 }
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                }
+                if (activePage == "Device controls") {
                 Text("Phone & device controls", style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { status = setBrightness(context, 70) }, modifier = Modifier.weight(1f)) { Text("Brightness 70%") }
@@ -228,6 +230,8 @@ private fun JarvisScreen() {
                 OutlinedButton(onClick = { status = openSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Enable screen awareness") }
                 OutlinedButton(onClick = { status = readScreen(context) }, modifier = Modifier.fillMaxWidth()) { Text("Read visible screen text") }
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                }
+                if (activePage == "Camera") {
                 Text("Camera intelligence", style = MaterialTheme.typography.titleMedium)
                 Text("Capture a photo and JARVIS automatically starts online research when your API key is saved. If no key is configured, the photo stays on the phone until you choose Research.", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { if (cameraPermissionGranted) cameraOpen = true else cameraPermission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("📷 Open camera / Live view") }
@@ -271,6 +275,8 @@ private fun JarvisScreen() {
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                }
+                if (activePage == "AI assistant") {
                 Text("AI conversation", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(value = question, onValueChange = { question = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Ask JARVIS") })
                 Button(enabled = !busy && question.isNotBlank(), onClick = {
@@ -304,6 +310,8 @@ private fun JarvisScreen() {
                 }
                 Text("Recent conversation is saved locally on this phone and sent as context when you chat. Clear it whenever you want.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                }
+                if (activePage == "Productivity") {
                 DailyBriefingPanel()
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 TaskPlannerPanel(apiKey = apiKey, bangla = bangla, onSpeak = { say(it) })
@@ -316,16 +324,21 @@ private fun JarvisScreen() {
                     }
                     Text("Gemini free-tier access is subject to quotas and availability. Google may use free-tier submitted data to improve its products. Keep your key private.", style = MaterialTheme.typography.bodySmall)
                 }
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                }
+                if (activePage == "Workspace") {
                 PersonalWorkspacePanel()
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                }
+                if (activePage == "App launcher") {
                 AppLauncherPanel()
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                }
+                if (activePage == "OCR") {
                 OcrPanel()
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                }
+                if (activePage == "Activity history") {
                 ActivityHistoryPanel()
                 Text("Commands: Call Alex • WhatsApp Alex message Hello • volume up • flashlight on • silent mode • open settings • read screen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(24.dp))
+                }
             }
         }
     }
