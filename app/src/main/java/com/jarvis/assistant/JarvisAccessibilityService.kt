@@ -19,8 +19,10 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
     private fun collect(node: AccessibilityNodeInfo?, output: StringBuilder, depth: Int) {
         if (node == null || depth > 25 || output.length > 6000) return
-        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { if (output.isNotEmpty()) output.append(" | "); output.append(it) }
-        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { if (output.isNotEmpty()) output.append(" | "); output.append(it) }
+        if (!node.isPassword) {
+            node.text?.toString()?.takeIf { it.isNotBlank() }?.let { if (output.isNotEmpty()) output.append(" | "); output.append(it) }
+            node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { if (output.isNotEmpty()) output.append(" | "); output.append(it) }
+        }
         for (i in 0 until node.childCount) collect(node.getChild(i), output, depth + 1)
     }
     override fun onInterrupt() {}
