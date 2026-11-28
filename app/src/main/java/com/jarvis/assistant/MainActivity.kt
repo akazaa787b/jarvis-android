@@ -1,6 +1,7 @@
 package com.jarvis.assistant
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,9 +13,10 @@ import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.speech.RecognizerIntent
-import androidx.activity.compose.setContent
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,9 +27,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,303 +48,256 @@ class MainActivity : ComponentActivity() {
         setContent { JarvisScreen() }
     }
 }
-
 private data class ContactMatch(val name: String, val phone: String)
 private data class PendingAction(val title: String, val description: String, val run: () -> String)
+private val aiClient = OkHttpClient.Builder().callTimeout(45, TimeUnit.SECONDS).build()
 
 @Composable
 private fun JarvisScreen() {
     val context = LocalContext.current
-    var status by remember { mutableStateOf("Ready. Tap the microphone and speak a command.") }
+    val prefs = remember { context.getSharedPreferences("jarvis_private", Context.MODE_PRIVATE) }
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf("JARVIS online. Tap the microphone or type a question.") }
     var lastCommand by remember { mutableStateOf("—") }
     var bangla by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
-    var pendingAction by remember { mutableStateOf<PendingAction?>(null) }
+    var pending by remember { mutableStateOf<PendingAction?>(null) }
+    var question by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf("AI conversation is ready once you add your API key.") }
+    var apiKey by remember { mutableStateOf(prefs.getString("ai_key", "") ?: "") }
+    var showAiSetup by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val tts = remember { TextToSpeech(context) {} }
+    DisposableEffect(Unit) { onDispose { tts.shutdown() } }
 
-    val contactsPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        status = if (granted) "Contacts permission granted. Please repeat your call or WhatsApp command."
-        else "Contacts permission is needed to find a saved contact."
+    fun say(message: String) {
+        tts.setLanguage(if (bangla) Locale.forLanguageTag("bn-BD") else Locale.US)
+        tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "jarvis")
+    }
+    fun runCommand(spoken: String) {
+        lastCommand = spoken
+        status = handleCommand(context, spoken, { torchOn = it }, { pending = it })
+        say(status)
     }
 
-    val speechLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!spoken.isNullOrBlank()) {
-            lastCommand = spoken
-            status = handleCommand(
-                context = context,
-                raw = spoken,
-                bangla = bangla,
-                torchCallback = { torchOn = it },
-                requestAction = { pendingAction = it },
-                requestContactsPermission = { contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) }
-            )
-        } else {
-            status = "I didn't catch that. Please try again."
-        }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        status = if (it) "Microphone enabled. Tap Speak again." else "Microphone permission is required."
     }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        status = if (granted) "Microphone permission granted. Tap the microphone to speak."
-        else "Microphone permission is needed for voice commands."
+    val contactPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        status = if (it) "Contacts access enabled. Repeat your command." else "Contacts permission was denied."
+    }
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!text.isNullOrBlank()) runCommand(text) else status = "I didn't catch that. Try again."
     }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Spacer(Modifier.height(24.dp))
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(10.dp))
                 Text("J.A.R.V.I.S.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Text("Personal Android Assistant", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(28.dp))
+                Text("Personal voice assistant", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(16.dp))
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(18.dp)) {
-                        Text("STATUS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.padding(16.dp)) {
+                        Text("STATUS", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                        Text(status)
                         Spacer(Modifier.height(8.dp))
-                        Text(status, style = MaterialTheme.typography.bodyLarge)
-                        Spacer(Modifier.height(14.dp))
-                        Text("LAST COMMAND", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("LAST COMMAND", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                         Text(lastCommand)
                     }
                 }
-                Spacer(Modifier.height(22.dp))
-                Button(
-                    onClick = {
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        } else {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (bangla) "bn-BD" else Locale.getDefault().toLanguageTag())
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, if (bangla) "JARVIS-কে নির্দেশ দিন" else "Speak a JARVIS command")
-                            }
-                            try { speechLauncher.launch(intent) }
-                            catch (_: Exception) { status = "Speech recognition isn't available on this phone right now." }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(58.dp)
-                ) { Text("🎙  Speak to JARVIS") }
-
                 Spacer(Modifier.height(12.dp))
+                Button(onClick = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    } else {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (bangla) "bn-BD" else "en-US")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, if (bangla) "JARVIS-কে নির্দেশ দিন" else "Speak to JARVIS")
+                        }
+                        try { speech.launch(intent) } catch (_: Exception) { status = "Speech recognition is unavailable." }
+                    }
+                }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("🎙 Speak to JARVIS") }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Voice language: ")
+                    Text("Language: ")
                     FilterChip(selected = !bangla, onClick = { bangla = false }, label = { Text("English") })
                     Spacer(Modifier.width(8.dp))
                     FilterChip(selected = bangla, onClick = { bangla = true }, label = { Text("বাংলা") })
                 }
-                Spacer(Modifier.height(20.dp))
-                Text("Quick controls", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                Text("Phone & device controls", style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { status = setBrightness(context, 70) }, modifier = Modifier.weight(1f)) { Text("Brightness 70%") }
                     OutlinedButton(onClick = { status = adjustVolume(context, false) }, modifier = Modifier.weight(1f)) { Text("Volume −") }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { status = adjustVolume(context, true) }, modifier = Modifier.weight(1f)) { Text("Volume +") }
-                    OutlinedButton(onClick = {
-                        val newState = !torchOn
-                        status = setTorch(context, newState)
-                        torchOn = newState
-                    }, modifier = Modifier.weight(1f)) { Text(if (torchOn) "Flash off" else "Flash on") }
+                    OutlinedButton(onClick = { val newValue = !torchOn; status = setTorch(context, newValue); torchOn = newValue }, modifier = Modifier.weight(1f)) { Text(if (torchOn) "Flash off" else "Flash on") }
                 }
-                OutlinedButton(onClick = { status = openSoundSettings(context) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Open sound settings")
+                OutlinedButton(onClick = { status = setSilent(context, true) }, modifier = Modifier.fillMaxWidth()) { Text("Silent / Do Not Disturb") }
+                OutlinedButton(onClick = { status = setSilent(context, false) }, modifier = Modifier.fillMaxWidth()) { Text("Restore normal sound mode") }
+                OutlinedButton(onClick = { status = openSettings(context, Settings.ACTION_SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Open phone settings") }
+                OutlinedButton(onClick = { status = openSettings(context, Settings.ACTION_DISPLAY_SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Display settings") }
+                OutlinedButton(onClick = { status = openSettings(context, Settings.ACTION_SOUND_SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Sound settings") }
+                OutlinedButton(onClick = { status = openSettings(context, Settings.Panel.ACTION_INTERNET_CONNECTIVITY) }, modifier = Modifier.fillMaxWidth()) { Text("Wi-Fi / Internet panel") }
+                OutlinedButton(onClick = { status = openSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Enable screen awareness") }
+                OutlinedButton(onClick = { status = readScreen(context) }, modifier = Modifier.fillMaxWidth()) { Text("Read visible screen text") }
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                Text("AI conversation", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(value = question, onValueChange = { question = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Ask JARVIS") })
+                Button(enabled = !busy && question.isNotBlank(), onClick = {
+                    val prompt = question.trim()
+                    question = ""
+                    if (apiKey.isBlank()) answer = "Tap AI setup and add your OpenAI API key to activate AI chat."
+                    else {
+                        busy = true
+                        scope.launch {
+                            answer = try { askAi(apiKey, prompt) } catch (e: Exception) { "AI error: " + (e.message ?: "check internet or API key") }
+                            busy = false
+                            say(answer)
+                        }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Thinking…" else "Ask JARVIS") }
+                Card(Modifier.fillMaxWidth()) { Text(answer, Modifier.padding(14.dp)) }
+                TextButton(onClick = { showAiSetup = !showAiSetup }) { Text(if (showAiSetup) "Hide AI setup" else "Set up AI conversation") }
+                if (showAiSetup) {
+                    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text("OpenAI API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { prefs.edit().putString("ai_key", apiKey.trim()).apply(); status = "API key saved locally in this app." }, modifier = Modifier.weight(1f)) { Text("Save key") }
+                        OutlinedButton(onClick = { apiKey = ""; prefs.edit().remove("ai_key").apply(); status = "API key cleared." }, modifier = Modifier.weight(1f)) { Text("Clear key") }
+                    }
+                    Text("An API key is required. API usage may cost money. Keep your key private.", style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedButton(onClick = { status = openBrightnessPermission(context) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Allow brightness control")
-                }
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    "Try: “Call Alex” or “WhatsApp Alex message I'll be late”. JARVIS will ask before opening the phone or WhatsApp app.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("Commands: Call Alex • WhatsApp Alex message Hello • volume up • flashlight on • silent mode • open settings • read screen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(24.dp))
             }
         }
     }
-
-    pendingAction?.let { action ->
-        AlertDialog(
-            onDismissRequest = { pendingAction = null },
-            title = { Text(action.title) },
-            text = { Text(action.description) },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingAction = null
-                    status = action.run()
-                }) { Text("Continue") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    pendingAction = null
-                    status = "Cancelled. Nothing was opened."
-                }) { Text("Cancel") }
-            }
-        )
+    pending?.let { action ->
+        AlertDialog(onDismissRequest = { pending = null }, title = { Text(action.title) }, text = { Text(action.description) },
+            confirmButton = { TextButton(onClick = { pending = null; status = action.run(); say(status) }) { Text("Continue") } },
+            dismissButton = { TextButton(onClick = { pending = null; status = "Cancelled. Nothing was opened." }) { Text("Cancel") } })
     }
 }
 
-private fun handleCommand(
-    context: Context,
-    raw: String,
-    bangla: Boolean,
-    torchCallback: (Boolean) -> Unit,
-    requestAction: (PendingAction) -> Unit,
-    requestContactsPermission: () -> Unit
-): String {
-    val c = raw.trim().lowercase(Locale.ROOT)
-    when {
-        c.startsWith("call ") || c.startsWith("phone ") || c.startsWith("dial ") -> {
-            val name = raw.trim().substringAfter(' ').trim()
-            if (name.isBlank()) return "Please say the saved contact's name, for example: Call Alex."
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-                requestContactsPermission()
-                return "Please allow contacts access, then repeat your command."
-            }
-            val match = findContact(context, name) ?: return "I couldn't find a saved contact matching $name. Check the contact name and try again."
-            requestAction(PendingAction(
-                title = "Confirm phone call",
-                description = "Open the phone dialer for ${match.name} at ${match.phone}? You can review and tap Call in the dialer.",
-                run = { openDialer(context, match.phone) }
-            ))
-            return "Please confirm the call to ${match.name}."
-        }
-        c.startsWith("whatsapp ") || c.startsWith("send whatsapp to ") -> {
-            val payload = if (c.startsWith("send whatsapp to ")) raw.trim().substring(17).trim() else raw.trim().substring(9).trim()
-            val marker = Regex("\\s+message\\s+", RegexOption.IGNORE_CASE).find(payload)
-                ?: return "Say: WhatsApp Alex message Hello, how are you?"
-            val name = payload.substring(0, marker.range.first).trim()
-            val message = payload.substring(marker.range.last + 1).trim()
-            if (name.isBlank() || message.isBlank()) return "Please include both a contact name and message."
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-                requestContactsPermission()
-                return "Please allow contacts access, then repeat your WhatsApp command."
-            }
-            val match = findContact(context, name) ?: return "I couldn't find a saved contact matching $name."
-            requestAction(PendingAction(
-                title = "Confirm WhatsApp message",
-                description = "Open WhatsApp chat for ${match.name} (${match.phone}) with this message:\n\n$message\n\nYou will still need to tap Send in WhatsApp.",
-                run = { openWhatsApp(context, match.phone, message) }
-            ))
-            return "Please review and confirm the WhatsApp message to ${match.name}."
-        }
+private fun handleCommand(context: Context, raw: String, torch: (Boolean) -> Unit, confirm: (PendingAction) -> Unit): String {
+    val command = raw.trim()
+    val lower = command.lowercase(Locale.ROOT)
+    if (lower.startsWith("call ") || lower.startsWith("phone ") || lower.startsWith("dial ")) {
+        val name = command.substringAfter(' ').trim()
+        if (!hasContacts(context)) return "Grant Contacts permission, then repeat the call command."
+        val contact = findContact(context, name) ?: return "No unique saved contact found for " + name
+        confirm(PendingAction("Confirm call", "Open dialer for " + contact.name + " (" + contact.phone + ")? You must tap Call.", { openDialer(context, contact.phone) }))
+        return "Confirm the call to " + contact.name
     }
-
+    if (lower.startsWith("whatsapp ") || lower.startsWith("send whatsapp to ")) {
+        val payload = if (lower.startsWith("send whatsapp to ")) command.substring(17) else command.substring(9)
+        val marker = Regex("\\s+message\\s+", RegexOption.IGNORE_CASE).find(payload) ?: return "Say: WhatsApp Alex message Hello"
+        val name = payload.substring(0, marker.range.first).trim()
+        val message = payload.substring(marker.range.last + 1).trim()
+        if (name.isBlank() || message.isBlank()) return "Include a contact name and message."
+        if (!hasContacts(context)) return "Grant Contacts permission, then repeat the WhatsApp command."
+        val contact = findContact(context, name) ?: return "No unique saved contact found for " + name
+        confirm(PendingAction("Confirm WhatsApp", "Open " + contact.name + " with message:\\n\\n" + message + "\\n\\nYou must tap Send in WhatsApp.", { openWhatsApp(context, contact.phone, message) }))
+        return "Confirm the WhatsApp message to " + contact.name
+    }
     return when {
-        listOf("increase brightness", "brightness up", "উজ্জ্বলতা বাড়াও", "ব্রাইটনেস বাড়াও").any { c.contains(it) } -> setBrightness(context, 80)
-        listOf("decrease brightness", "brightness down", "উজ্জ্বলতা কমাও", "ব্রাইটনেস কমাও").any { c.contains(it) } -> setBrightness(context, 30)
-        listOf("increase volume", "volume up", "ভলিউম বাড়াও", "শব্দ বাড়াও").any { c.contains(it) } -> adjustVolume(context, true)
-        listOf("decrease volume", "volume down", "ভলিউম কমাও", "শব্দ কমাও").any { c.contains(it) } -> adjustVolume(context, false)
-        listOf("turn on flash", "flashlight on", "torch on", "ফ্ল্যাশ জ্বালাও", "টর্চ জ্বালাও").any { c.contains(it) } -> {
-            torchCallback(true); setTorch(context, true)
-        }
-        listOf("turn off flash", "flashlight off", "torch off", "ফ্ল্যাশ বন্ধ", "টর্চ বন্ধ").any { c.contains(it) } -> {
-            torchCallback(false); setTorch(context, false)
-        }
-        listOf("silent mode", "turn on silent", "সাইলেন্ট মোড চালু", "নীরব মোড চালু").any { c.contains(it) } -> openSoundSettings(context)
-        listOf("wifi", "wi-fi", "ওয়াইফাই").any { c.contains(it) } -> openPanel(context, "android.settings.panel.action.INTERNET_CONNECTIVITY")
-        else -> "I heard: \"$raw\". This command isn't supported yet."
+        listOf("brightness up", "increase brightness", "উজ্জ্বলতা বাড়াও").any { lower.contains(it) } -> setBrightness(context, 80)
+        listOf("brightness down", "decrease brightness", "উজ্জ্বলতা কমাও").any { lower.contains(it) } -> setBrightness(context, 30)
+        listOf("volume up", "increase volume", "ভলিউম বাড়াও").any { lower.contains(it) } -> adjustVolume(context, true)
+        listOf("volume down", "decrease volume", "ভলিউম কমাও").any { lower.contains(it) } -> adjustVolume(context, false)
+        listOf("flashlight on", "turn on flash", "টর্চ জ্বালাও").any { lower.contains(it) } -> { torch(true); setTorch(context, true) }
+        listOf("flashlight off", "turn off flash", "টর্চ বন্ধ").any { lower.contains(it) } -> { torch(false); setTorch(context, false) }
+        lower.contains("silent mode") || lower.contains("সাইলেন্ট মোড চালু") -> setSilent(context, true)
+        lower.contains("normal mode") || lower.contains("সাইলেন্ট মোড বন্ধ") -> setSilent(context, false)
+        lower.contains("wifi") || lower.contains("wi-fi") || lower.contains("ওয়াইফাই") -> openSettings(context, Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+        lower.contains("bluetooth") || lower.contains("ব্লুটুথ") -> openSettings(context, Settings.ACTION_BLUETOOTH_SETTINGS)
+        lower.contains("display settings") -> openSettings(context, Settings.ACTION_DISPLAY_SETTINGS)
+        lower.contains("sound settings") -> openSettings(context, Settings.ACTION_SOUND_SETTINGS)
+        lower.contains("open settings") -> openSettings(context, Settings.ACTION_SETTINGS)
+        lower.contains("read screen") || lower.contains("স্ক্রিন পড়") -> readScreen(context)
+        else -> "I heard: " + command + ". Use AI chat for general questions or try a supported command."
     }
 }
-
-private fun findContact(context: Context, spokenName: String): ContactMatch? {
-    val requested = spokenName.trim().lowercase(Locale.ROOT)
-    val matches = mutableListOf<ContactMatch>()
-    val cursor: Cursor? = context.contentResolver.query(
-        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-        arrayOf(
-            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-            ContactsContract.CommonDataKinds.Phone.NUMBER
-        ),
-        null, null,
-        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
-    )
+private fun hasContacts(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+private fun findContact(c: Context, name: String): ContactMatch? {
+    val q = name.trim().lowercase(Locale.ROOT)
+    if (q.isBlank()) return null
+    val found = mutableListOf<ContactMatch>()
+    val cursor: Cursor? = c.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+        arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)
     cursor?.use {
-        val nameIndex = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-        val numberIndex = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+        val ni = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+        val pi = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
         while (it.moveToNext()) {
-            val name = it.getString(nameIndex) ?: continue
-            val number = it.getString(numberIndex) ?: continue
-            if (name.lowercase(Locale.ROOT).contains(requested)) matches.add(ContactMatch(name, number))
+            val n = it.getString(ni) ?: continue
+            val p = it.getString(pi) ?: continue
+            if (n.lowercase(Locale.ROOT).contains(q)) found.add(ContactMatch(n, p))
         }
     }
-    val unique = matches.distinctBy { it.phone }
-    return if (unique.size == 1) unique.first() else null
+    return found.distinctBy { it.phone }.singleOrNull()
 }
-
-private fun openDialer(context: Context, phone: String): String {
+private fun openDialer(c: Context, phone: String): String = try {
+    c.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    "Dialer opened. Review and tap Call."
+} catch (_: Exception) { "Could not open dialer." }
+private fun openWhatsApp(c: Context, phone: String, message: String): String = try {
+    val digits = phone.filter { it.isDigit() }
+    c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + digits + "?text=" + Uri.encode(message))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    "WhatsApp opened. Review and tap Send."
+} catch (_: Exception) { "Could not open WhatsApp." }
+private fun setBrightness(c: Context, percent: Int): String {
+    if (!Settings.System.canWrite(c)) {
+        c.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + c.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return "Allow JARVIS to modify system settings, then repeat."
+    }
+    return try { Settings.System.putInt(c.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 255 * percent / 100); "Brightness set to " + percent + "%." }
+    catch (_: Exception) { "Could not change brightness." }
+}
+private fun adjustVolume(c: Context, up: Boolean): String {
+    val audio = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+    return if (up) "Volume increased." else "Volume decreased."
+}
+private fun setTorch(c: Context, enabled: Boolean): String {
     return try {
-        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(phone)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        "Opened the dialer. Review the number and tap Call when ready."
-    } catch (_: Exception) { "Couldn't open the phone dialer." }
+        val manager = c.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            ?: return "No flashlight available."
+        manager.setTorchMode(id, enabled)
+        if (enabled) "Flashlight on." else "Flashlight off."
+    } catch (_: Exception) { "Could not control flashlight." }
 }
-
-private fun openWhatsApp(context: Context, phone: String, message: String): String {
-    val digits = phone.filter { it.isDigit() || it == '+' }.replace("+", "")
-    if (digits.isBlank()) return "The saved phone number is invalid."
-    return try {
-        val uri = Uri.parse("https://wa.me/$digits?text=${Uri.encode(message)}")
-        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        "Opened WhatsApp with your message. Review it and tap Send yourself."
-    } catch (_: Exception) { "Couldn't open WhatsApp. Make sure it is installed." }
-}
-
-private fun setBrightness(context: Context, percent: Int): String {
-    if (!Settings.System.canWrite(context)) {
-        val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        return "Please allow JARVIS to modify system settings, then repeat the brightness command."
+private fun setSilent(c: Context, silent: Boolean): String {
+    val manager = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    if (!manager.isNotificationPolicyAccessGranted) {
+        c.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return "Allow JARVIS under Do Not Disturb access, then repeat."
     }
     return try {
-        Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (255 * percent / 100))
-        "Brightness set to about $percent%."
-    } catch (_: Exception) { "Couldn't change brightness. Please check system settings permission." }
+        manager.setInterruptionFilter(if (silent) NotificationManager.INTERRUPTION_FILTER_NONE else NotificationManager.INTERRUPTION_FILTER_ALL)
+        if (silent) "Silent / Do Not Disturb enabled." else "Normal notification mode restored."
+    } catch (_: Exception) { "Android blocked the sound-mode change." }
 }
-
-private fun adjustVolume(context: Context, up: Boolean): String {
-    val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
-    return if (up) "Media volume increased." else "Media volume decreased."
+private fun openSettings(c: Context, action: String): String = try {
+    c.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "Opened settings."
+} catch (_: Exception) { "That settings page is unavailable on this phone." }
+private fun readScreen(c: Context): String {
+    val text = c.getSharedPreferences("jarvis_screen", Context.MODE_PRIVATE).getString("visible_text", "").orEmpty()
+    return if (text.isBlank()) "No screen text captured. Enable JARVIS Screen Awareness in Accessibility settings first." else "Screen text: " + text
 }
-
-private fun setTorch(context: Context, enabled: Boolean): String {
-    return try {
-        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val cameraId = manager.cameraIdList.firstOrNull {
-            manager.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-        } ?: return "No available flashlight was found."
-        manager.setTorchMode(cameraId, enabled)
-        if (enabled) "Flashlight turned on." else "Flashlight turned off."
-    } catch (_: Exception) { "Couldn't control the flashlight. Check camera permission and try again." }
-}
-
-private fun openSoundSettings(context: Context): String {
-    return try {
-        context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        "Opened sound settings. Silent mode may require a manual tap on this Android version."
-    } catch (_: Exception) { "Couldn't open sound settings." }
-}
-
-private fun openBrightnessPermission(context: Context): String {
-    return try {
-        context.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        "Opened the permission page. Enable 'Allow modifying system settings'."
-    } catch (_: Exception) { "Couldn't open the permission page." }
-}
-
-private fun openPanel(context: Context, action: String): String {
-    return try {
-        context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        "Opened the connectivity panel."
-    } catch (_: Exception) { "Couldn't open that system panel." }
+private suspend fun askAi(key: String, prompt: String): String = withContext(Dispatchers.IO) {
+    val messages = JSONArray()
+        .put(JSONObject().put("role", "system").put("content", "You are JARVIS, a concise helpful assistant. Reply in the user's language."))
+        .put(JSONObject().put("role", "user").put("content", prompt))
+    val json = JSONObject().put("model", "gpt-4o-mini").put("messages", messages).toString()
+    val body = json.toRequestBody("application/json; charset=utf-8".toMediaType())
+    val request = Request.Builder().url("https://api.openai.com/v1/chat/completions").header("Authorization", "Bearer " + key).post(body).build()
+    aiClient.newCall(request).execute().use { response ->
+        val raw = response.body?.string().orEmpty()
+        if (!response.isSuccessful) throw IllegalStateException("API returned HTTP " + response.code)
+        JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
+    }
 }
