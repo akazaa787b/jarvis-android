@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jarvis_accessibility_description">Lets JARVIS read visible screen text only when you explicitly enable this service.</string>
+</resources>
