@@ -175,42 +175,28 @@ internal fun TaskPlannerPanel(apiKey: String, bangla: Boolean, onSpeak: (String)
 
 private suspend fun createJarvisPlan(key: String, goal: String, memory: String, bangla: Boolean): JarvisTask = withContext(Dispatchers.IO) {
     val language = if (bangla) "Bangla" else "English"
-    val system = """You are JARVIS, a careful personal task planner. Reply in $language. Convert the user's goal into a practical checklist. Be realistic about what a phone assistant can and cannot do. Do not claim to have performed any action. Include 3 to 8 concise steps. Highlight approvals or risks for sending messages, calling, spending money, sharing private data, deleting files, or making irreversible changes. Return only a JSON object with exactly these keys: title (string), summary (string), approval_note (string), steps (array of strings)."""
-    val user = "Personal context supplied by the user (may be empty):\n" + memory.take(3000) + "\n\nGoal:\n" + goal
-    val messages = JSONArray()
-        .put(JSONObject().put("role", "system").put("content", system))
-        .put(JSONObject().put("role", "user").put("content", user))
-    val payload = JSONObject()
-        .put("model", "gpt-4o-mini")
-        .put("messages", messages)
-        .put("response_format", JSONObject().put("type", "json_object"))
-        .toString()
-    val request = Request.Builder()
-        .url("https://api.openai.com/v1/chat/completions")
-        .header("Authorization", "Bearer " + key)
-        .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-        .build()
-    plannerClient.newCall(request).execute().use { response ->
-        val raw = response.body?.string().orEmpty()
-        if (!response.isSuccessful) throw IllegalStateException("API returned HTTP ${response.code}")
-        val content = JSONObject(raw).getJSONArray("choices").getJSONObject(0)
-            .getJSONObject("message").getString("content")
-        val json = JSONObject(content)
-        val stepArray = json.optJSONArray("steps") ?: JSONArray()
-        val steps = (0 until stepArray.length()).mapNotNull { stepArray.optString(it).trim().takeIf(String::isNotBlank) }
-            .take(8).map { JarvisTaskStep(it) }
-        if (steps.isEmpty()) throw IllegalStateException("The planner returned no usable steps.")
-        JarvisTask(
-            id = UUID.randomUUID().toString(),
-            title = json.optString("title", goal).ifBlank { goal }.take(120),
-            summary = json.optString("summary", "Task plan created from your request."),
-            approvalNote = json.optString("approval_note", ""),
-            steps = steps,
-            createdAt = System.currentTimeMillis()
-        )
-    }
-}
+    val prompt = """You are JARVIS, a careful personal task planner. Reply in $language. Convert the user's goal into a practical checklist. Be realistic about what a phone assistant can and cannot do. Do not claim to have performed any action. Include 3 to 8 concise steps. Highlight approvals or risks for sending messages, calling, spending money, sharing private data, deleting files, or making irreversible changes. Return only a JSON object with exactly these keys: title (string), summary (string), approval_note (string), steps (array of strings).
 
+Personal context supplied by the user (may be empty):
+${memory.take(3000)}
+
+Goal:
+$goal"""
+    val content = GeminiApi.generate(key, prompt, jsonResponse = true)
+    val json = JSONObject(content)
+    val stepArray = json.optJSONArray("steps") ?: JSONArray()
+    val steps = (0 until stepArray.length()).mapNotNull { stepArray.optString(it).trim().takeIf(String::isNotBlank) }
+        .take(8).map { JarvisTaskStep(it) }
+    if (steps.isEmpty()) throw IllegalStateException("The planner returned no usable steps.")
+    JarvisTask(
+        id = UUID.randomUUID().toString(),
+        title = json.optString("title", goal).ifBlank { goal }.take(120),
+        summary = json.optString("summary", "Task plan created from your request."),
+        approvalNote = json.optString("approval_note", ""),
+        steps = steps,
+        createdAt = System.currentTimeMillis()
+    )
+}
 private fun saveJarvisTasks(tasks: List<JarvisTask>): String {
     val array = JSONArray()
     tasks.take(50).forEach { task ->
