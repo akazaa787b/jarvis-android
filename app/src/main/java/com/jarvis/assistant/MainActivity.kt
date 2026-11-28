@@ -113,6 +113,36 @@ private fun JarvisScreen() {
         if (!text.isNullOrBlank()) runCommand(text) else status = "I didn't catch that. Try again."
     }
 
+
+    val wakeIntent = (context as? MainActivity)?.intent
+    LaunchedEffect(wakeIntent?.getBooleanExtra("wake_word_detected", false)) {
+        if (wakeIntent?.getBooleanExtra("wake_word_detected", false) == true) {
+            wakeIntent.removeExtra("wake_word_detected")
+            status = "Hey JARVIS detected. Listening for your command."
+            val listen = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (bangla) "bn-BD" else "en-US")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "JARVIS is listening")
+            }
+            try { speech.launch(listen) } catch (_: Exception) { status = "Tap Speak to give your command." }
+        }
+    }
+    DisposableEffect(bangla) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                status = "Hey JARVIS detected. Listening for your command."
+                val listen = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (bangla) "bn-BD" else "en-US")
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "JARVIS is listening")
+                }
+                try { speech.launch(listen) } catch (_: Exception) { status = "Tap Speak to give your command." }
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, android.content.IntentFilter(JarvisWakeWordService.ACTION_WAKE_DETECTED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
