@@ -130,6 +130,7 @@ private fun JarvisScreen() {
     DisposableEffect(bangla) {
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
+                wakeEnabled = false
                 status = "Hey JARVIS detected. Listening for your command."
                 val listen = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
