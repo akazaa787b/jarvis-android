@@ -1,4 +1,4 @@
-# JARVIS Android 0.5.0
+# JARVIS Android 0.6.0
 
 An Android personal-assistant prototype for the Samsung Galaxy A35 and Android 16.
 
@@ -10,7 +10,12 @@ An Android personal-assistant prototype for the Samsung Galaxy A35 and Android 1
 - Optional on-device “Hey JARVIS” wake-word detection using OpenWakeWord. It uses a foreground microphone service and a persistent notification; wake-word detection is local.
 - Brightness and media-volume controls, flashlight, Do Not Disturb mode (after special access is granted), and shortcuts to Android settings.
 - Optional screen text capture through an explicitly user-enabled Accessibility service.
-- Optional AI chat using the user's own OpenAI API key. The key is stored in the app's private preferences; API usage may incur charges. No API key is bundled in the APK.
+- AI chat with a locally saved recent conversation history (clearable by the user), using the user's own OpenAI API key. Recent messages are sent as context to the API; API usage may incur charges. No API key is bundled in the APK.
+- Personal task planner with locally saved task checklists and editable personal notes.
+- Local notes and scheduled reminder notifications; pending reminders are restored after device reboot. Notification permission is required for visible alerts.
+- Installed-app launcher and voice command support such as “open YouTube” where that app is installed.
+- On-device OCR for selected gallery images using ML Kit Latin text recognition; Bengali OCR is not included in this build.
+- Local activity history for voice command outcomes and AI chat requests.
 
 ## First-run setup
 1. Install the APK on your Android phone.
@@ -58,3 +63,20 @@ The Android wake-word runtime uses Re-MENTIA's openWakeWord Android library (Apa
 - Optional personal memory notes are stored locally and sent to the AI only when you request a new plan. Do not store passwords, payment details, or highly sensitive information.
 - This feature plans and tracks work; it does not claim to perform external actions. App automation is a later stage. Calls, messages, purchases, deletion, sharing, and other sensitive actions must continue to require explicit approval.
 - Existing voice, camera, call, WhatsApp, device controls, wake-word, and screen-awareness features remain in the app.
+
+
+## New Android workspace features (0.6.0)
+- Conversation history: the most recent 12 chat messages are stored in app-private local preferences and reused as context in subsequent AI chats. Use **Clear conversation memory** to erase this history. Chat messages are sent to the configured AI API when you ask a question.
+- Notes: create and delete notes stored locally on the phone.
+- Reminders: schedule a notification after a chosen number of minutes; pending reminders are re-scheduled after reboot. Android notification permission and device battery policies can affect delivery. These are local notifications, not cloud/calendar sync.
+- App launcher: browse and open installed apps; voice commands can use “open [app name]”. This opens the app only; it does not automate every action inside it.
+- OCR: choose a screenshot/photo and extract Latin-script text on-device. The included model does not provide Bengali OCR.
+- Activity history: view recent voice command outcomes and AI request summaries, and clear the history.
+- Speech recognition requests prefer offline recognition where the installed Android speech provider supports it. This preference is not a guarantee of offline speech recognition.
+
+## Still planned / limitations
+- Full app automation across third-party apps is not implemented. Accessibility-based actions need a dedicated, user-controlled action system and careful per-action confirmation.
+- Full offline AI chat is not implemented. The current general AI chat and task planner require internet and the user's API key. Offline command handling for built-in phone controls remains available.
+- Wake-word background reliability still needs testing on the Galaxy A35, especially under Samsung battery optimization. The current wake-word model is English-only.
+- Bengali OCR is not included. Bengali voice recognition depends on the speech provider installed on the phone.
+- This is still a debug build and needs real-device testing before relying on reminders, camera, voice, or app launching.
