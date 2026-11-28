@@ -72,7 +72,7 @@ class JarvisWakeWordService : Service() {
                         sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
                         val manager = getSystemService(NotificationManager::class.java)
                         manager.notify(NOTIFICATION_ID, notification("Hey JARVIS heard you", "Tap here to give your command."))
-                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopForeground(STOP_FOREGROUND_DETACH)
                         stopSelf()
                     }
                 }
@@ -90,7 +90,7 @@ class JarvisWakeWordService : Service() {
     private fun notification(title: String, body: String): Notification {
         val open = Intent(this, MainActivity::class.java)
             .putExtra("wake_word_detected", true)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
         val openPending = PendingIntent.getActivity(this, 7302, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = Intent(this, JarvisWakeWordService::class.java).setAction("com.jarvis.assistant.STOP_WAKE_WORD")
         val stopPending = PendingIntent.getService(this, 7303, stop, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
