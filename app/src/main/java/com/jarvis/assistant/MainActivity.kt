@@ -119,6 +119,7 @@ private fun JarvisScreen() {
     runCommand = { spoken ->
         lastCommand = spoken
         status = handleCommand(context, spoken, { torchOn = it }, { pending = it }, { contactPermission.launch(Manifest.permission.READ_CONTACTS) })
+        appendJarvisHistory(context, "Voice command", spoken + " → " + status, !(status.startsWith("Could not") || status.startsWith("I couldn't") || status.startsWith("No unique") || status.startsWith("Android blocked")))
         say(status)
     }
 
@@ -135,6 +136,7 @@ private fun JarvisScreen() {
             status = "Hey JARVIS detected. Listening for your command."
             val listen = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (bangla) "bn-BD" else "en-US")
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "JARVIS is listening")
             }
