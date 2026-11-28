@@ -228,7 +228,7 @@ private fun JarvisScreen() {
                 OutlinedButton(onClick = { status = readScreen(context) }, modifier = Modifier.fillMaxWidth()) { Text("Read visible screen text") }
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 Text("Camera intelligence", style = MaterialTheme.typography.titleMedium)
-                Text("Capture a photo and JARVIS will identify it and research details online. Nothing is uploaded until you press Research.", style = MaterialTheme.typography.bodySmall)
+                Text("Capture a photo and JARVIS automatically starts online research when your API key is saved. If no key is configured, the photo stays on the phone until you choose Research.", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { if (cameraPermissionGranted) cameraOpen = true else cameraPermission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("📷 Open camera / Live view") }
                 if (cameraOpen) {
                     CameraPanel(onClose = { cameraOpen = false }, onCaptured = { photo ->
@@ -532,7 +532,7 @@ private fun CameraPanel(onClose: () -> Unit, onCaptured: (Bitmap) -> Unit) {
             }
             AndroidView(factory = { previewView }, modifier = Modifier.fillMaxWidth().height(300.dp))
             if (cameraError != null) Text("Camera error: " + cameraError)
-            Text("The camera is active only while this panel is open. Your photo stays on the phone until you choose Research.")
+            Text("The camera is active only while this panel is open. With your API key configured, capture starts research and sends that photo to the AI service.")
             Button(enabled = cameraReady, onClick = {
                 val file = java.io.File(context.cacheDir, "jarvis_photo_${System.currentTimeMillis()}.jpg")
                 val options = androidx.camera.core.ImageCapture.OutputFileOptions.Builder(file).build()
