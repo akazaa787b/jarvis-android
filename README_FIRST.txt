@@ -1,4 +1,4 @@
-# JARVIS Android 0.2.0
+# JARVIS Android 0.3.0
 
 An Android personal-assistant prototype for the Samsung Galaxy A35 and Android 16.
 
@@ -6,7 +6,8 @@ An Android personal-assistant prototype for the Samsung Galaxy A35 and Android 1
 - Tap-to-speak voice input with English and Bangla language selection (speech recognition availability/accuracy depends on the installed Android speech provider).
 - Spoken responses through Android Text-to-Speech.
 - Saved-contact lookup for calls and WhatsApp message preparation.
-- Confirmation dialog before opening a call or WhatsApp conversation. Android's dialer still requires you to tap Call; WhatsApp still requires you to tap Send.
+- Direct phone calls after an explicit in-app confirmation and Android Phone permission.
+- Optional on-device “Hey JARVIS” wake-word detection using OpenWakeWord. It uses a foreground microphone service and a persistent notification; wake-word detection is local.
 - Brightness and media-volume controls, flashlight, Do Not Disturb mode (after special access is granted), and shortcuts to Android settings.
 - Optional screen text capture through an explicitly user-enabled Accessibility service.
 - Optional AI chat using the user's own OpenAI API key. The key is stored in the app's private preferences; API usage may incur charges. No API key is bundled in the APK.
@@ -14,11 +15,12 @@ An Android personal-assistant prototype for the Samsung Galaxy A35 and Android 1
 ## First-run setup
 1. Install the APK on your Android phone.
 2. Allow microphone access when prompted.
-3. Allow Contacts when you first ask JARVIS to call or prepare a WhatsApp message.
-4. For brightness control, use the brightness control once and grant JARVIS permission to modify system settings.
-5. For silent mode, grant JARVIS Do Not Disturb access in Android's special access screen.
-6. For screen awareness, open Accessibility settings from JARVIS and manually enable **JARVIS Screen Awareness**. This service can read visible UI text while enabled. Do not enable it if you do not want that access.
-7. To use AI conversation, open **Set up AI conversation**, enter your own OpenAI API key, and save it. Keep the key private. Usage is billed by the API provider according to your account.
+3. Allow Contacts when you first ask JARVIS to call or prepare a WhatsApp message. Allow Phone permission when you confirm a call.
+4. To enable hands-free wake detection, tap **Start Hey JARVIS listening** while JARVIS is open. Keep the ongoing notification visible; tap Stop in the notification or the app to disable the microphone service.
+5. For brightness control, use the brightness control once and grant JARVIS permission to modify system settings.
+6. For silent mode, grant JARVIS Do Not Disturb access in Android's special access screen.
+7. For screen awareness, open Accessibility settings from JARVIS and manually enable **JARVIS Screen Awareness**. This service can read visible UI text while enabled. Do not enable it if you do not want that access.
+8. To use AI conversation, open **Set up AI conversation**, enter your own OpenAI API key, and save it. Keep the key private. Usage is billed by the API provider according to your account.
 
 ## Example commands
 - "Call Alex"
@@ -33,8 +35,12 @@ An Android personal-assistant prototype for the Samsung Galaxy A35 and Android 1
 
 ## Important limits
 - This is a debug prototype. It is not a Play Store release and has not been physically tested on every device.
-- Speech input is tap-to-speak; always-on wake word is not included.
-- Phone calls and WhatsApp sending deliberately stop for user review and final confirmation inside Android's dialer / WhatsApp.
+- Wake-word detection is an opt-in foreground service, not guaranteed always-on: Android/Samsung battery controls, microphone privacy settings, and OS policy can stop it. The current wake phrase model is English-only. When JARVIS is in the foreground, detection starts speech recognition; if Android blocks the background handoff, tap the JARVIS notification and then Speak.
+- Calls are initiated only after the in-app confirmation and Android Phone permission. WhatsApp messages are prepared only; review and tap Send in WhatsApp.
 - Screen awareness is opt-in and limited to text exposed by Android's Accessibility framework; it is not a full screenshot/OCR or unrestricted control of every app.
 - AI chat needs internet and a valid API key. The app calls the OpenAI API directly from the phone; for production use, a secure backend is preferable to storing API credentials on-device.
 - Some settings and controls vary by Android version and Samsung One UI.
+
+
+## Wake-word model attribution and license
+The Android wake-word runtime uses Re-MENTIA's openWakeWord Android library (Apache-2.0). The “Hey Jarvis” ONNX classifier and its OpenWakeWord embedding/mel-spectrogram assets are from the OpenWakeWord v0.5.1 release and are licensed CC BY-NC-SA 4.0. They are fetched from the pinned upstream release during the build; this model is for personal, non-commercial use only. See https://github.com/dscripka/openWakeWord and https://github.com/Re-MENTIA/openwakeword-android-kt for source and notices.
