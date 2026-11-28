@@ -370,8 +370,28 @@ private fun handleCommand(context: Context, raw: String, torch: (Boolean) -> Uni
         lower.contains("display settings") -> openSettings(context, Settings.ACTION_DISPLAY_SETTINGS)
         lower.contains("sound settings") -> openSettings(context, Settings.ACTION_SOUND_SETTINGS)
         lower.contains("open settings") -> openSettings(context, Settings.ACTION_SETTINGS)
+        lower.startsWith("open ") -> openInstalledApp(context, command.substringAfter(" ", "").trim())
         lower.contains("read screen") || lower.contains("স্ক্রিন পড়") -> readScreen(context)
         else -> "I heard: " + command + ". Use AI chat for general questions or try a supported command."
+    }
+}
+private fun openInstalledApp(context: Context, requestedName: String): String {
+    if (requestedName.isBlank()) return "Tell me which app to open."
+    return try {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val matches = context.packageManager.queryIntentActivities(launcher, PackageManager.MATCH_DEFAULT_ONLY)
+        val found = matches.firstOrNull { info ->
+            info.loadLabel(context.packageManager).toString().equals(requestedName, ignoreCase = true)
+        } ?: matches.firstOrNull { info ->
+            info.loadLabel(context.packageManager).toString().contains(requestedName, ignoreCase = true)
+        }
+        val packageName = found?.activityInfo?.packageName ?: return "I couldn't find an installed app named $requestedName."
+        val launch = context.packageManager.getLaunchIntentForPackage(packageName) ?: return "That app cannot be launched."
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(launch)
+        "Opening " + found.loadLabel(context.packageManager).toString() + "."
+    } catch (_: Exception) {
+        "I couldn't open that app."
     }
 }
 private fun hasContacts(c: Context) = ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
