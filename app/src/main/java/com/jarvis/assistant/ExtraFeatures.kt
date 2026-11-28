@@ -250,3 +250,44 @@ private fun readReminders(raw: String): List<JarvisReminder> = try {
     val a = JSONArray(raw)
     (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { JarvisReminder(it.optString("id"), it.optString("title"), it.optLong("trigger_at")) } }
 } catch (_: Exception) { emptyList() }
+
+private fun appendJarvisHistory(context: Context, category: String, detail: String, success: Boolean) {
+    val prefs = context.getSharedPreferences("jarvis_activity", Context.MODE_PRIVATE)
+    val old = try { JSONArray(prefs.getString("events", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+    val next = JSONArray()
+    next.put(JSONObject().put("time", System.currentTimeMillis()).put("category", category).put("detail", detail.take(240)).put("success", success))
+    for (i in 0 until minOf(old.length(), 99)) next.put(old.getJSONObject(i))
+    prefs.edit().putString("events", next.toString()).apply()
+}
+
+@Composable
+internal fun ActivityHistoryPanel() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("jarvis_activity", Context.MODE_PRIVATE) }
+    var events by remember { mutableStateOf(readActivityEvents(prefs.getString("events", "[]") ?: "[]")) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Text("Task & activity history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (events.isEmpty()) Text("No recorded activity yet.", style = MaterialTheme.typography.bodySmall)
+        events.take(20).forEach { event ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp)) {
+                    Text((if (event.success) "✓ " else "⚠ ") + event.category, fontWeight = FontWeight.Bold)
+                    Text(event.detail, style = MaterialTheme.typography.bodySmall)
+                    Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.time)), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        TextButton(onClick = {
+            prefs.edit().remove("events").apply()
+            events = emptyList()
+        }) { Text("Clear activity history") }
+    }
+}
+
+private data class JarvisActivityEvent(val time: Long, val category: String, val detail: String, val success: Boolean)
+private fun readActivityEvents(raw: String): List<JarvisActivityEvent> = try {
+    val array = JSONArray(raw)
+    (0 until array.length()).mapNotNull { i ->
+        array.optJSONObject(i)?.let { JarvisActivityEvent(it.optLong("time"), it.optString("category"), it.optString("detail"), it.optBoolean("success")) }
+    }
+} catch (_: Exception) { emptyList() }
