@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
+import android.graphics.Bitmap
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
@@ -17,6 +18,9 @@ import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -68,6 +72,10 @@ private fun JarvisScreen() {
     var showAiSetup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var wakeEnabled by remember { mutableStateOf(false) }
+    var cameraOpen by remember { mutableStateOf(false) }
+    var cameraPermissionGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    var capturedPhoto by remember { mutableStateOf<Bitmap?>(null) }
+    var researchPrompt by remember { mutableStateOf("Identify this and research useful details, specifications, typical uses, and approximate price if relevant.") }
     val tts = remember { TextToSpeech(context) {} }
     DisposableEffect(Unit) { onDispose { tts.shutdown() } }
 
@@ -94,6 +102,10 @@ private fun JarvisScreen() {
             pending = null
             say(status)
         }
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraPermissionGranted = granted
+        if (granted) cameraOpen = true else status = "Camera permission denied."
     }
     val wakePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -210,6 +222,34 @@ private fun JarvisScreen() {
                 OutlinedButton(onClick = { status = openSettings(context, Settings.Panel.ACTION_INTERNET_CONNECTIVITY) }, modifier = Modifier.fillMaxWidth()) { Text("Wi-Fi / Internet panel") }
                 OutlinedButton(onClick = { status = openSettings(context, Settings.ACTION_ACCESSIBILITY_SETTINGS) }, modifier = Modifier.fillMaxWidth()) { Text("Enable screen awareness") }
                 OutlinedButton(onClick = { status = readScreen(context) }, modifier = Modifier.fillMaxWidth()) { Text("Read visible screen text") }
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                Text("Camera intelligence", style = MaterialTheme.typography.titleMedium)
+                Text("Capture a photo and JARVIS will identify it and research details online. Nothing is uploaded until you press Research.", style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { if (cameraPermissionGranted) cameraOpen = true else cameraPermission.launch(Manifest.permission.CAMERA) }, modifier = Modifier.fillMaxWidth()) { Text("📷 Open camera / Live view") }
+                if (cameraOpen) {
+                    CameraPanel(onClose = { cameraOpen = false }, onCaptured = { capturedPhoto = it; status = "Photo captured. Review it before research." })
+                }
+                capturedPhoto?.let { photo ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("PHOTO READY", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Image(bitmap = photo.asImageBitmap(), contentDescription = "Captured photo", modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp), contentScale = ContentScale.Fit)
+                            OutlinedTextField(value = researchPrompt, onValueChange = { researchPrompt = it }, modifier = Modifier.fillMaxWidth(), label = { Text("What should JARVIS research?") })
+                            Button(enabled = !busy && apiKey.isNotBlank(), onClick = {
+                                busy = true
+                                answer = "JARVIS is analyzing the photo and searching the web…"
+                                scope.launch {
+                                    answer = try { researchImage(apiKey, photo, researchPrompt) } catch (e: Exception) { "Research error: " + (e.message ?: "check internet, API key, and model access") }
+                                    busy = false
+                                    status = "Photo research finished."
+                                    say(answer.take(3000))
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Researching…" else "Research this photo") }
+                            TextButton(onClick = { capturedPhoto = null }) { Text("Discard photo") }
+                            if (apiKey.isBlank()) Text("Add your OpenAI API key in AI setup to use photo research.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 Text("AI conversation", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(value = question, onValueChange = { question = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Ask JARVIS") })
