@@ -1,68 +1,40 @@
-JARVIS ANDROID STARTER — Samsung Galaxy A35 / Android 16
-=======================================================
+# JARVIS Android 0.2.0
 
-WHAT THIS IS
-------------
-This is the first starter project for JARVIS. It is NOT a finished assistant.
-It currently includes:
-- A simple Android app interface
-- Tap-to-speak speech recognition (English and Bangla selection)
-- Basic voice command parsing for brightness, volume and flashlight
-- Quick control buttons
-- A GitHub Actions cloud workflow that builds a debug APK
+An Android personal-assistant prototype for the Samsung Galaxy A35 and Android 16.
 
-NOT IMPLEMENTED YET
--------------------
-- WhatsApp message sending
-- Phone calls and contact lookup
-- Screen reading / Accessibility navigation
-- Silent-mode direct switching
-- Wake word / always-listening
-- AI conversations, cloud sync and personal memory
-These need separate implementation, permissions and device testing.
+## Included in this build
+- Tap-to-speak voice input with English and Bangla language selection (speech recognition availability/accuracy depends on the installed Android speech provider).
+- Spoken responses through Android Text-to-Speech.
+- Saved-contact lookup for calls and WhatsApp message preparation.
+- Confirmation dialog before opening a call or WhatsApp conversation. Android's dialer still requires you to tap Call; WhatsApp still requires you to tap Send.
+- Brightness and media-volume controls, flashlight, Do Not Disturb mode (after special access is granted), and shortcuts to Android settings.
+- Optional screen text capture through an explicitly user-enabled Accessibility service.
+- Optional AI chat using the user's own OpenAI API key. The key is stored in the app's private preferences; API usage may incur charges. No API key is bundled in the APK.
 
-CLOUD BUILD (NO ANDROID STUDIO)
-------------------------------
-1. Sign in to GitHub or create a free account.
-2. Create a NEW repository named: jarvis-android
-   Keep it private if you prefer.
-3. Extract this ZIP on your computer.
-4. Open the new GitHub repository in your browser.
-5. Choose "Add file" > "Upload files".
-6. Upload the CONTENTS of this folder (not the ZIP itself).
-   Make sure the .github/workflows/android.yml file is included.
-7. Commit the upload to the main branch.
-8. Open the repository's "Actions" tab.
-9. Select "Build JARVIS Android APK" and press "Run workflow"
-   (or wait for the automatic build after uploading).
-10. When the run finishes successfully, open it and download the
-    "JARVIS-Android-debug" artifact.
-11. Extract the downloaded artifact ZIP. It contains app-debug.apk.
-12. Transfer app-debug.apk to your Samsung Galaxy A35 and install it.
-    Android may ask you to allow installation from that source.
+## First-run setup
+1. Install the APK on your Android phone.
+2. Allow microphone access when prompted.
+3. Allow Contacts when you first ask JARVIS to call or prepare a WhatsApp message.
+4. For brightness control, use the brightness control once and grant JARVIS permission to modify system settings.
+5. For silent mode, grant JARVIS Do Not Disturb access in Android's special access screen.
+6. For screen awareness, open Accessibility settings from JARVIS and manually enable **JARVIS Screen Awareness**. This service can read visible UI text while enabled. Do not enable it if you do not want that access.
+7. To use AI conversation, open **Set up AI conversation**, enter your own OpenAI API key, and save it. Keep the key private. Usage is billed by the API provider according to your account.
 
-IMPORTANT PERMISSIONS
----------------------
-- The app asks for microphone permission when you first use voice input.
-- To control screen brightness, tap "Allow brightness control", then
-  enable "Allow modifying system settings" for JARVIS.
-- Flashlight uses the Android camera/torch service.
-- Speech recognition availability and Bangla accuracy depend on the
-  speech service installed on your phone and may require internet.
+## Example commands
+- "Call Alex"
+- "WhatsApp Alex message I'll be there soon"
+- "Increase brightness"
+- "Decrease volume"
+- "Flashlight on"
+- "Silent mode"
+- "Normal mode"
+- "Open settings"
+- "Read screen"
 
-SAFETY / LIMITATIONS
---------------------
-This is a debug prototype, not a production release. Do not use it for
-sensitive tasks. The debug APK is not Play Store-ready. It has no cloud
-AI service, no background wake-word, and no automatic updates.
-Android 16 and Samsung One UI can restrict some system controls.
-The app deliberately opens sound settings instead of silently changing
-ringer mode because Android may require special Do Not Disturb access.
-
-PROJECT SETTINGS
-----------------
-Application ID: com.jarvis.assistant
-Version: 0.1.0
-Minimum Android: 8.0 (API 26)
-Compile SDK: 36 (Android 16)
-Target SDK: 35
+## Important limits
+- This is a debug prototype. It is not a Play Store release and has not been physically tested on every device.
+- Speech input is tap-to-speak; always-on wake word is not included.
+- Phone calls and WhatsApp sending deliberately stop for user review and final confirmation inside Android's dialer / WhatsApp.
+- Screen awareness is opt-in and limited to text exposed by Android's Accessibility framework; it is not a full screenshot/OCR or unrestricted control of every app.
+- AI chat needs internet and a valid API key. The app calls the OpenAI API directly from the phone; for production use, a secure backend is preferable to storing API credentials on-device.
+- Some settings and controls vary by Android version and Samsung One UI.
