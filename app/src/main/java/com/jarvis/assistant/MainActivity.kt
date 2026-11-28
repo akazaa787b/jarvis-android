@@ -31,6 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -174,7 +175,7 @@ private fun JarvisScreen() {
                             destinations.forEach { (label, dpOffset) ->
                                 DropdownMenuItem(text = { Text(label) }, onClick = {
                                     menuExpanded = false
-                                    scope.launch { pageScroll.animateScrollTo(with(density) { dpOffset.dp.roundToPx() }.coerceAtMost(pageScroll.maxValue)) }
+                                    scope.launch { pageScroll.animateScrollTo((dpOffset * density.density).toInt().coerceAtMost(pageScroll.maxValue)) }
                                 })
                             }
                             DropdownMenuItem(text = { Text("Gemini API setup") }, onClick = { menuExpanded = false; showAiSetup = true })
