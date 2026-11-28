@@ -317,6 +317,8 @@ private fun JarvisScreen() {
                 AppLauncherPanel()
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 OcrPanel()
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                ActivityHistoryPanel()
                 Text("Commands: Call Alex • WhatsApp Alex message Hello • volume up • flashlight on • silent mode • open settings • read screen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(24.dp))
             }
