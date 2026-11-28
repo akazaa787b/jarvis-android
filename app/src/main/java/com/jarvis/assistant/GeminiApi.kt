@@ -11,7 +11,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 internal object GeminiApi {
-    private const val MODEL = "gemini-2.5-flash"
+    private const val MODEL = "gemini-3.8-flash"
     private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
     private val client = OkHttpClient.Builder().callTimeout(60, TimeUnit.SECONDS).build()
 
@@ -34,7 +34,7 @@ internal object GeminiApi {
         val payload = JSONObject().put("contents", JSONArray().put(content))
             .put("generationConfig", JSONObject().put("temperature", 0.4).put("maxOutputTokens", 4096))
         if (jsonResponse) payload.getJSONObject("generationConfig").put("responseMimeType", "application/json")
-        if (googleSearch) payload.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+        // Google Search grounding is not included in the Gemini free tier for this model.
         val request = Request.Builder().url(ENDPOINT)
             .header("x-goog-api-key", apiKey.trim())
             .header("Content-Type", "application/json")
@@ -78,7 +78,11 @@ internal object GeminiApi {
                     sources[uri] = "- ${web.optString("title", uri)}: $uri"
                 }
             }
-            if (sources.isNotEmpty()) answer + "\n\nSources:\n" + sources.values.joinToString("\n") else answer
+            if (sources.isNotEmpty()) {
+                answer + "\n\nSources:\n" + sources.values.joinToString("\n")
+            } else if (googleSearch) {
+                answer + "\n\nNote: Live Google Search grounding is not available on this free-tier configuration, so current prices and latest facts have not been independently verified."
+            } else answer
         }
     }
 }
