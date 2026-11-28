@@ -87,3 +87,10 @@ The Android wake-word runtime uses Re-MENTIA's openWakeWord Android library (Apa
 - Clearing the API key removes both the encrypted value and any legacy preference.
 - Third-party software and model licences are inventoried in THIRD_PARTY_NOTICES.md. In particular, the existing Hey-Jarvis ONNX model is CC BY-NC-SA 4.0 (non-commercial); the runtime library is Apache-2.0. Do not treat the model as commercially cleared.
 - Candidate offline runtimes (Sherpa-ONNX and llama.cpp) are documented but not yet included in the APK; model licences and device performance must be evaluated separately before adding weights.
+
+
+## Bengali OCR (0.8.0)
+- The OCR panel offers English/Latin recognition with ML Kit and Bengali + English recognition with Tesseract4Android.
+- Bengali and English Tesseract fast models are downloaded from a pinned official tessdata_fast commit on first use, then checked against GitHub's published Git blob SHA-1 and exact byte length before installation.
+- OCR runs locally. The selected image is not uploaded by this OCR feature. The first Bengali OCR run requires internet to download about 5 MB of language data; later runs work offline.
+- Tesseract4Android is Apache-2.0; its bundled native dependencies retain their own notices. Bengali/English traineddata is Apache-2.0. See THIRD_PARTY_NOTICES.md.
