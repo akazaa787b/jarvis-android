@@ -185,16 +185,16 @@ private fun JarvisScreen() {
 private fun handleCommand(context: Context, raw: String, torch: (Boolean) -> Unit, confirm: (PendingAction) -> Unit, askContacts: () -> Unit): String {
     val command = raw.trim()
     val lower = command.lowercase(Locale.ROOT)
-    if (lower.startsWith("call ") || lower.startsWith("phone ") || lower.startsWith("dial ")) {
+    if (lower.startsWith("call ") || lower.startsWith("phone ") || lower.startsWith("dial ") || lower.startsWith("কল ")) {
         val name = command.substringAfter(' ').trim()
         if (!hasContacts(context)) { askContacts(); return "Allow Contacts permission, then repeat the call command." }
         val contact = findContact(context, name) ?: return "No unique saved contact found for " + name
         confirm(PendingAction("Confirm call", "Open dialer for " + contact.name + " (" + contact.phone + ")? You must tap Call.", { openDialer(context, contact.phone) }))
         return "Confirm the call to " + contact.name
     }
-    if (lower.startsWith("whatsapp ") || lower.startsWith("send whatsapp to ")) {
-        val payload = if (lower.startsWith("send whatsapp to ")) command.substring(17) else command.substring(9)
-        val marker = Regex("\\s+message\\s+", RegexOption.IGNORE_CASE).find(payload) ?: return "Say: WhatsApp Alex message Hello"
+    if (lower.startsWith("whatsapp ") || lower.startsWith("send whatsapp to ") || lower.startsWith("হোয়াটসঅ্যাপ ")) {
+        val payload = when { lower.startsWith("send whatsapp to ") -> command.substring(17); lower.startsWith("হোয়াটসঅ্যাপ ") -> command.substringAfter(" "); else -> command.substring(9) }
+        val marker = Regex("\\s+(message|মেসেজ)\\s+", RegexOption.IGNORE_CASE).find(payload) ?: return "Say: WhatsApp Alex message Hello, or হোয়াটসঅ্যাপ Alex মেসেজ হ্যালো"
         val name = payload.substring(0, marker.range.first).trim()
         val message = payload.substring(marker.range.last + 1).trim()
         if (name.isBlank() || message.isBlank()) return "Include a contact name and message."
@@ -204,10 +204,10 @@ private fun handleCommand(context: Context, raw: String, torch: (Boolean) -> Uni
         return "Confirm the WhatsApp message to " + contact.name
     }
     return when {
-        listOf("brightness up", "increase brightness", "উজ্জ্বলতা বাড়াও").any { lower.contains(it) } -> setBrightness(context, 80)
-        listOf("brightness down", "decrease brightness", "উজ্জ্বলতা কমাও").any { lower.contains(it) } -> setBrightness(context, 30)
-        listOf("volume up", "increase volume", "ভলিউম বাড়াও").any { lower.contains(it) } -> adjustVolume(context, true)
-        listOf("volume down", "decrease volume", "ভলিউম কমাও").any { lower.contains(it) } -> adjustVolume(context, false)
+        listOf("brightness up", "increase brightness", "উজ্জ্বলতা বাড়াও", "ব্রাইটনেস বাড়াও").any { lower.contains(it) } -> setBrightness(context, 80)
+        listOf("brightness down", "decrease brightness", "উজ্জ্বলতা কমাও", "ব্রাইটনেস কমাও").any { lower.contains(it) } -> setBrightness(context, 30)
+        listOf("volume up", "increase volume", "ভলিউম বাড়াও", "শব্দ বাড়াও").any { lower.contains(it) } -> adjustVolume(context, true)
+        listOf("volume down", "decrease volume", "ভলিউম কমাও", "শব্দ কমাও").any { lower.contains(it) } -> adjustVolume(context, false)
         listOf("flashlight on", "turn on flash", "টর্চ জ্বালাও").any { lower.contains(it) } -> { torch(true); setTorch(context, true) }
         listOf("flashlight off", "turn off flash", "টর্চ বন্ধ").any { lower.contains(it) } -> { torch(false); setTorch(context, false) }
         lower.contains("silent mode") || lower.contains("সাইলেন্ট মোড চালু") -> setSilent(context, true)
