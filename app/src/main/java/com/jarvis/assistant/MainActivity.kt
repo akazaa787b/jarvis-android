@@ -70,7 +70,7 @@ private fun JarvisScreen() {
     var question by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("AI conversation is ready once you add your API key.") }
     var conversationHistory by remember { mutableStateOf(prefs.getString("conversation_history", "[]") ?: "[]") }
-    var apiKey by remember { mutableStateOf(prefs.getString("ai_key", "") ?: "") }
+    var apiKey by remember { mutableStateOf(loadSecureApiKey(context, prefs)) }
     var showAiSetup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var wakeEnabled by remember { mutableStateOf(false) }
@@ -308,8 +308,8 @@ private fun JarvisScreen() {
                 if (showAiSetup) {
                     OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = Modifier.fillMaxWidth(), label = { Text("OpenAI API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { prefs.edit().putString("ai_key", apiKey.trim()).apply(); status = "API key saved locally in this app." }, modifier = Modifier.weight(1f)) { Text("Save key") }
-                        OutlinedButton(onClick = { apiKey = ""; prefs.edit().remove("ai_key").apply(); status = "API key cleared." }, modifier = Modifier.weight(1f)) { Text("Clear key") }
+                        Button(onClick = { try { SecurePreferences.put(context, "openai_api_key", apiKey.trim()); prefs.edit().remove("ai_key").apply(); status = "API key encrypted and saved on this phone." } catch (e: Exception) { status = "Could not securely save API key: ${e.message ?: "keystore error"}" } }, modifier = Modifier.weight(1f)) { Text("Save key") }
+                        OutlinedButton(onClick = { apiKey = ""; SecurePreferences.remove(context, "openai_api_key"); prefs.edit().remove("ai_key").apply(); status = "API key cleared." }, modifier = Modifier.weight(1f)) { Text("Clear key") }
                     }
                     Text("An API key is required. API usage may cost money. Keep your key private.", style = MaterialTheme.typography.bodySmall)
                 }
