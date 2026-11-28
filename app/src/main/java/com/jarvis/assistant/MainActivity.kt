@@ -67,6 +67,7 @@ private fun JarvisScreen() {
     var apiKey by remember { mutableStateOf(prefs.getString("ai_key", "") ?: "") }
     var showAiSetup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var wakeEnabled by remember { mutableStateOf(false) }
     val tts = remember { TextToSpeech(context) {} }
     DisposableEffect(Unit) { onDispose { tts.shutdown() } }
 
@@ -81,6 +82,25 @@ private fun JarvisScreen() {
     }
     val contactPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         status = if (it) "Contacts access enabled. Repeat your command." else "Contacts permission was denied."
+    }
+    val callPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val action = pending
+        if (granted && action?.title == "Confirm call") {
+            pending = null
+            status = action.run()
+            say(status)
+        } else if (!granted) {
+            status = "Phone permission was denied. No call was placed."
+            pending = null
+            say(status)
+        }
+    }
+    val wakePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            ContextCompat.startForegroundService(context, Intent(context, JarvisWakeWordService::class.java))
+            wakeEnabled = true
+            status = "Hey JARVIS listening is on. Keep the notification visible; say the wake phrase."
+        } else status = "Microphone permission is required for wake-word listening."
     }
     runCommand = { spoken ->
         lastCommand = spoken
@@ -122,6 +142,19 @@ private fun JarvisScreen() {
                         try { speech.launch(intent) } catch (_: Exception) { status = "Speech recognition is unavailable." }
                     }
                 }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("🎙 Speak to JARVIS") }
+                OutlinedButton(onClick = {
+                    if (wakeEnabled) {
+                        context.stopService(Intent(context, JarvisWakeWordService::class.java))
+                        wakeEnabled = false
+                        status = "Wake-word listening stopped."
+                    } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        wakePermission.launch(Manifest.permission.RECORD_AUDIO)
+                    } else {
+                        ContextCompat.startForegroundService(context, Intent(context, JarvisWakeWordService::class.java))
+                        wakeEnabled = true
+                        status = "Hey JARVIS listening is on. A persistent notification will stay visible."
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (wakeEnabled) "Stop Hey JARVIS listening" else "Start Hey JARVIS listening") }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Language: ")
                     FilterChip(selected = !bangla, onClick = { bangla = false }, label = { Text("English") })
@@ -179,7 +212,11 @@ private fun JarvisScreen() {
     }
     pending?.let { action ->
         AlertDialog(onDismissRequest = { pending = null }, title = { Text(action.title) }, text = { Text(action.description) },
-            confirmButton = { TextButton(onClick = { pending = null; status = action.run(); say(status) }) { Text("Continue") } },
+            confirmButton = { TextButton(onClick = {
+                if (action.title == "Confirm call" && ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+                    callPermission.launch(Manifest.permission.CALL_PHONE)
+                } else { pending = null; status = action.run(); say(status) }
+            }) { Text("Confirm") } },
             dismissButton = { TextButton(onClick = { pending = null; status = "Cancelled. Nothing was opened." }) { Text("Cancel") } })
     }
 }
@@ -191,7 +228,7 @@ private fun handleCommand(context: Context, raw: String, torch: (Boolean) -> Uni
         val name = command.substringAfter(' ').trim()
         if (!hasContacts(context)) { askContacts(); return "Allow Contacts permission, then repeat the call command." }
         val contact = findContact(context, name) ?: return "No unique saved contact found for " + name
-        confirm(PendingAction("Confirm call", "Open dialer for " + contact.name + " (" + contact.phone + ")? You must tap Call.", { openDialer(context, contact.phone) }))
+        confirm(PendingAction("Confirm call", "Place a call to " + contact.name + " (" + contact.phone + ")? JARVIS will start the call after you confirm. Android may ask for Phone permission.", { placeCall(context, contact.phone) }))
         return "Confirm the call to " + contact.name
     }
     if (lower.startsWith("whatsapp ") || lower.startsWith("send whatsapp to ") || lower.startsWith("হোয়াটসঅ্যাপ ")) {
@@ -241,10 +278,12 @@ private fun findContact(c: Context, name: String): ContactMatch? {
     }
     return found.distinctBy { it.phone }.singleOrNull()
 }
-private fun openDialer(c: Context, phone: String): String = try {
-    c.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(phone))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    "Dialer opened. Review and tap Call."
-} catch (_: Exception) { "Could not open dialer." }
+private fun placeCall(c: Context, phone: String): String = try {
+    if (ContextCompat.checkSelfPermission(c, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) return "Phone permission is required before calling."
+    c.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(phone))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    "Calling now."
+} catch (_: SecurityException) { "Android blocked the call. No call was placed." }
+  catch (_: Exception) { "Could not start the call." }
 private fun openWhatsApp(c: Context, phone: String, message: String): String = try {
     val digits = phone.filter { it.isDigit() }
     c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + digits + "?text=" + Uri.encode(message))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
