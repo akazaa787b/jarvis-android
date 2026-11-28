@@ -90,3 +90,7 @@ internal fun loadSecureApiKey(context: Context, legacyPrefs: android.content.Sha
     }
     return ""
 }
+
+/** Loads only the Gemini credential. OpenAI credentials are deliberately not reused. */
+internal fun loadSecureGeminiApiKey(context: Context): String =
+    SecurePreferences.get(context, "gemini_api_key").orEmpty()
