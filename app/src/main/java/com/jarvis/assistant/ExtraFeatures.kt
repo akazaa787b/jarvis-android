@@ -45,6 +45,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import com.google.android.gms.tasks.Task
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import android.graphics.Bitmap
 
 private data class JarvisNote(val id: String, val title: String, val body: String)
 private data class JarvisReminder(val id: String, val title: String, val triggerAt: Long)
@@ -149,37 +161,45 @@ internal fun AppLauncherPanel() {
 @Composable
 internal fun OcrPanel() {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var extracted by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("Choose a screenshot or photo to extract readable text.") }
+    var status by remember { mutableStateOf("Choose a screenshot or photo. Latin and Bengali OCR are available offline after the Bengali model is downloaded once.") }
     var processing by remember { mutableStateOf(false) }
+    var language by remember { mutableStateOf("eng") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             processing = true
             status = "Reading image text…"
-            try {
-                val image = InputImage.fromFilePath(context, uri)
-                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                recognizer.process(image)
-                    .addOnSuccessListener { result ->
-                        extracted = result.text
-                        status = if (result.text.isBlank()) "No readable text found in this image." else "Text extraction complete."
-                        processing = false
-                        recognizer.close()
+            scope.launch {
+                try {
+                    val image = InputImage.fromFilePath(context, uri)
+                    if (language == "eng") {
+                        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                        try {
+                            val result = withContext(Dispatchers.IO) { recognizer.process(image).awaitJarvisTask() }
+                            extracted = result
+                        } finally { recognizer.close() }
+                    } else {
+                        val bitmap = withContext(Dispatchers.IO) {
+                            context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                                ?: throw IllegalStateException("Could not read selected image")
+                        }
+                        extracted = runBengaliOcr(context, bitmap)
                     }
-                    .addOnFailureListener { error ->
-                        status = "OCR failed: ${error.message ?: "unknown error"}"
-                        processing = false
-                        recognizer.close()
-                    }
-            } catch (error: Exception) {
-                status = "Could not open image: ${error.message ?: "unknown error"}"
-                processing = false
+                    status = if (extracted.isBlank()) "No readable text found in this image." else "Text extraction complete. Processing happened on this phone."
+                } catch (error: Exception) {
+                    status = "OCR failed: ${error.message ?: "unknown error"}"
+                } finally { processing = false }
             }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         Text("Screenshot & photo text recognition", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Select an image from your gallery. Text recognition runs on-device using the Latin model; Bengali OCR is not included in this build.", style = MaterialTheme.typography.bodySmall)
+        Text("Choose Latin (Google ML Kit) or Bengali + English (Tesseract). Images and OCR text stay on the phone unless you separately share them.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { language = "eng" }, modifier = Modifier.weight(1f)) { Text(if (language == "eng") "✓ English / Latin" else "English / Latin") }
+            OutlinedButton(onClick = { language = "ben+eng" }, modifier = Modifier.weight(1f)) { Text(if (language == "ben+eng") "✓ বাংলা + English" else "বাংলা + English") }
+        }
         Button(enabled = !processing, onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth()) {
             Text(if (processing) "Reading…" else "Choose image for OCR")
         }
@@ -196,6 +216,69 @@ internal fun OcrPanel() {
             }
         }
     }
+}
+
+private suspend fun runBengaliOcr(context: Context, bitmap: Bitmap): String = withContext(Dispatchers.IO) {
+    val base = File(context.filesDir, "tesseract")
+    val tessdata = File(base, "tessdata")
+    if (!tessdata.exists()) tessdata.mkdirs()
+    ensureTessModel(File(tessdata, "ben.traineddata"), "ben.traineddata", "7e9054d1de309714009a85555f5276168d41af9c", 855841L)
+    ensureTessModel(File(tessdata, "eng.traineddata"), "eng.traineddata", "bbef4675053b5b468cdb477053e28b1c698ba08e", 4113088L)
+    val api = com.googlecode.tesseract.android.TessBaseAPI()
+    try {
+        check(api.init(base.absolutePath, "ben+eng")) { "Tesseract could not initialize Bengali + English language data" }
+        api.setImage(bitmap)
+        api.getUTF8Text().orEmpty()
+    } finally { api.recycle() }
+}
+
+private fun ensureTessModel(target: File, fileName: String, expectedGitBlob: String, expectedSize: Long) {
+    if (target.exists() && target.length() == expectedSize && gitBlobSha1(target) == expectedGitBlob) return
+    val url = URL("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/" + fileName)
+    val connection = (url.openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15000
+        readTimeout = 30000
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "JARVIS-Android")
+    }
+    val temp = File(target.parentFile, fileName + ".download")
+    try {
+        connection.connect()
+        check(connection.responseCode in 200..299) { "Model download failed (HTTP ${connection.responseCode})" }
+        connection.inputStream.use { input ->
+            temp.outputStream().use { output ->
+                val buffer = ByteArray(32 * 1024)
+                var total = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    check(total <= expectedSize) { "Unexpected model size" }
+                    output.write(buffer, 0, count)
+                }
+            }
+        }
+        check(temp.length() == expectedSize && gitBlobSha1(temp) == expectedGitBlob) { "Downloaded OCR model failed integrity verification" }
+        if (target.exists()) target.delete()
+        check(temp.renameTo(target)) { "Could not install OCR language data" }
+    } finally {
+        connection.disconnect()
+        if (temp.exists()) temp.delete()
+    }
+}
+
+private fun gitBlobSha1(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-1")
+    digest.update(("blob ${file.length()}\\u0000").toByteArray(Charsets.UTF_8))
+    file.inputStream().use { input ->
+        val buffer = ByteArray(32 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
 class JarvisReminderReceiver : BroadcastReceiver() {
@@ -301,4 +384,11 @@ class JarvisBootReceiver : BroadcastReceiver() {
         val now = System.currentTimeMillis()
         items.filter { it.triggerAt > now }.forEach { scheduleJarvisReminder(context, it) }
     }
+}
+
+
+private suspend fun <T> Task<T>.awaitJarvisTask(): T = suspendCancellableCoroutine { continuation ->
+    addOnSuccessListener { value -> if (continuation.isActive) continuation.resume(value) }
+    addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWithException(error) }
+    addOnCanceledListener { if (continuation.isActive) continuation.cancel() }
 }
