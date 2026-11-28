@@ -80,3 +80,10 @@ The Android wake-word runtime uses Re-MENTIA's openWakeWord Android library (Apa
 - Wake-word background reliability still needs testing on the Galaxy A35, especially under Samsung battery optimization. The current wake-word model is English-only.
 - Bengali OCR is not included. Bengali voice recognition depends on the speech provider installed on the phone.
 - This is still a debug build and needs real-device testing before relying on reminders, camera, voice, or app launching.
+
+
+## Security and third-party notices (0.7.0 baseline)
+- The OpenAI API key is now encrypted using AES-256-GCM with a non-exportable Android Keystore key. Existing 0.6.x plaintext app-private API-key storage is migrated once on first launch; the legacy preference is removed after successful encryption.
+- Clearing the API key removes both the encrypted value and any legacy preference.
+- Third-party software and model licences are inventoried in THIRD_PARTY_NOTICES.md. In particular, the existing Hey-Jarvis ONNX model is CC BY-NC-SA 4.0 (non-commercial); the runtime library is Apache-2.0. Do not treat the model as commercially cleared.
+- Candidate offline runtimes (Sherpa-ONNX and llama.cpp) are documented but not yet included in the APK; model licences and device performance must be evaluated separately before adding weights.
