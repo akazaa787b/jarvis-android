@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class ContactMatch(val name: String, val phone: String)
-private data class PendingAction(val title: String, val description: String, val run: () -> Unit)
+private data class PendingAction(val title: String, val description: String, val run: () -> String)
 
 @Composable
 private fun JarvisScreen() {
