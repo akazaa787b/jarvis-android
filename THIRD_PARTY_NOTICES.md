@@ -24,3 +24,6 @@ This inventory records upstream sources reviewed for the JARVIS Android project.
 - The Hey-Jarvis wake-word model currently bundled by the build is non-commercial CC BY-NC-SA 4.0. This restriction applies even though the Android runtime library is Apache-2.0.
 - Sherpa-ONNX and llama.cpp are candidates only; no unreviewed native libraries or model weights are bundled in this release.
 - This inventory is an engineering review, not legal advice. Re-check licences and notices before public/commercial distribution.
+
+| Tesseract4Android | https://github.com/adaptech-cz/Tesseract4Android | Apache-2.0 | Android JNI binding; Tesseract 5.5.1, Leptonica 1.85.0, libjpeg, libpng have separate notices; see upstream dependency list |
+| Tesseract Bengali and English fast models | https://github.com/tesseract-ocr/tessdata_fast | Apache-2.0 | Downloaded on first Bengali OCR use from a pinned upstream commit; Git blob SHA-1 and exact file size are verified before use |
