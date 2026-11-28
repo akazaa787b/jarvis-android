@@ -72,6 +72,8 @@ private fun JarvisScreen() {
     var conversationHistory by remember { mutableStateOf(prefs.getString("conversation_history", "[]") ?: "[]") }
     var apiKey by remember { mutableStateOf(loadSecureGeminiApiKey(context)) }
     var showAiSetup by remember { mutableStateOf(false) }
+    var activePage by remember { mutableStateOf("Home") }
+    var menuExpanded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var wakeEnabled by remember { mutableStateOf(false) }
     var cameraOpen by remember { mutableStateOf(false) }
@@ -162,7 +164,26 @@ private fun JarvisScreen() {
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        FilledTonalIconButton(onClick = { menuExpanded = true }) { Text("☰", style = MaterialTheme.typography.titleLarge) }
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                            listOf("Home", "Device controls", "Camera", "AI assistant", "Productivity", "Workspace", "App launcher", "OCR", "Activity history").forEach { page ->
+                                DropdownMenuItem(text = { Text(page) }, onClick = { activePage = page; menuExpanded = false; showAiSetup = false })
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("J.A.R.V.I.S.", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(activePage, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    AssistChip(onClick = { activePage = "AI assistant"; showAiSetup = true }, label = { Text("AI Setup") })
+                }
+                HorizontalDivider()
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (activePage == "Home") {
                 Spacer(Modifier.height(10.dp))
                 Text("J.A.R.V.I.S.", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("Personal voice assistant", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -324,15 +345,19 @@ private fun JarvisScreen() {
                     }
                     Text("Gemini free-tier access is subject to quotas and availability. Google may use free-tier submitted data to improve its products. Keep your key private.", style = MaterialTheme.typography.bodySmall)
                 }
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 }
                 if (activePage == "Workspace") {
                 PersonalWorkspacePanel()
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 }
                 if (activePage == "App launcher") {
                 AppLauncherPanel()
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 }
                 if (activePage == "OCR") {
                 OcrPanel()
+                HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 }
                 if (activePage == "Activity history") {
                 ActivityHistoryPanel()
