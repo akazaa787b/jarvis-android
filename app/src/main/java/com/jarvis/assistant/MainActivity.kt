@@ -1,19 +1,18 @@
-
 package com.jarvis.assistant
 
-import androidx.activity.compose.setContent
 import android.Manifest
-
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.speech.RecognizerIntent
+import androidx.activity.compose.setContent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +36,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private data class ContactMatch(val name: String, val phone: String)
+private data class PendingAction(val title: String, val description: String, val run: () -> Unit)
+
 @Composable
 private fun JarvisScreen() {
     val context = LocalContext.current
@@ -44,16 +46,29 @@ private fun JarvisScreen() {
     var lastCommand by remember { mutableStateOf("—") }
     var bangla by remember { mutableStateOf(false) }
     var torchOn by remember { mutableStateOf(false) }
+    var pendingAction by remember { mutableStateOf<PendingAction?>(null) }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        status = if (granted) "Contacts permission granted. Please repeat your call or WhatsApp command."
+        else "Contacts permission is needed to find a saved contact."
+    }
 
     val speechLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val spoken = result.data
-            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            ?.firstOrNull()
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!spoken.isNullOrBlank()) {
             lastCommand = spoken
-            status = handleCommand(context, spoken, bangla) { torchOn = it }
+            status = handleCommand(
+                context = context,
+                raw = spoken,
+                bangla = bangla,
+                torchCallback = { torchOn = it },
+                requestAction = { pendingAction = it },
+                requestContactsPermission = { contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) }
+            )
         } else {
             status = "I didn't catch that. Please try again."
         }
@@ -126,18 +141,15 @@ private fun JarvisScreen() {
                         torchOn = newState
                     }, modifier = Modifier.weight(1f)) { Text(if (torchOn) "Flash off" else "Flash on") }
                 }
-                OutlinedButton(
-                    onClick = { status = openSoundSettings(context) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Open sound settings") }
-                OutlinedButton(
-                    onClick = { status = openBrightnessPermission(context) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Allow brightness control") }
-
+                OutlinedButton(onClick = { status = openSoundSettings(context) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open sound settings")
+                }
+                OutlinedButton(onClick = { status = openBrightnessPermission(context) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Allow brightness control")
+                }
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    "Starter build: voice recognition and basic local controls only. Calls, WhatsApp, screen navigation, AI memory and wake-word are not implemented yet.",
+                    "Try: “Call Alex” or “WhatsApp Alex message I'll be late”. JARVIS will ask before opening the phone or WhatsApp app.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -145,31 +157,132 @@ private fun JarvisScreen() {
             }
         }
     }
+
+    pendingAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pendingAction = null },
+            title = { Text(action.title) },
+            text = { Text(action.description) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingAction = null
+                    status = action.run()
+                }) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingAction = null
+                    status = "Cancelled. Nothing was opened."
+                }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
-private fun handleCommand(context: Context, raw: String, bangla: Boolean, torchCallback: (Boolean) -> Unit): String {
-    val c = raw.lowercase(Locale.ROOT)
+private fun handleCommand(
+    context: Context,
+    raw: String,
+    bangla: Boolean,
+    torchCallback: (Boolean) -> Unit,
+    requestAction: (PendingAction) -> Unit,
+    requestContactsPermission: () -> Unit
+): String {
+    val c = raw.trim().lowercase(Locale.ROOT)
+    when {
+        c.startsWith("call ") || c.startsWith("phone ") || c.startsWith("dial ") -> {
+            val name = raw.trim().substringAfter(' ').trim()
+            if (name.isBlank()) return "Please say the saved contact's name, for example: Call Alex."
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                requestContactsPermission()
+                return "Please allow contacts access, then repeat your command."
+            }
+            val match = findContact(context, name) ?: return "I couldn't find a saved contact matching $name. Check the contact name and try again."
+            requestAction(PendingAction(
+                title = "Confirm phone call",
+                description = "Open the phone dialer for ${match.name} at ${match.phone}? You can review and tap Call in the dialer.",
+                run = { openDialer(context, match.phone) }
+            ))
+            return "Please confirm the call to ${match.name}."
+        }
+        c.startsWith("whatsapp ") || c.startsWith("send whatsapp to ") -> {
+            val payload = if (c.startsWith("send whatsapp to ")) raw.trim().substring(17).trim() else raw.trim().substring(9).trim()
+            val marker = Regex("\\s+message\\s+", RegexOption.IGNORE_CASE).find(payload)
+                ?: return "Say: WhatsApp Alex message Hello, how are you?"
+            val name = payload.substring(0, marker.range.first).trim()
+            val message = payload.substring(marker.range.last + 1).trim()
+            if (name.isBlank() || message.isBlank()) return "Please include both a contact name and message."
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                requestContactsPermission()
+                return "Please allow contacts access, then repeat your WhatsApp command."
+            }
+            val match = findContact(context, name) ?: return "I couldn't find a saved contact matching $name."
+            requestAction(PendingAction(
+                title = "Confirm WhatsApp message",
+                description = "Open WhatsApp chat for ${match.name} (${match.phone}) with this message:\n\n$message\n\nYou will still need to tap Send in WhatsApp.",
+                run = { openWhatsApp(context, match.phone, message) }
+            ))
+            return "Please review and confirm the WhatsApp message to ${match.name}."
+        }
+    }
+
     return when {
-        listOf("increase brightness", "brightness up", "উজ্জ্বলতা বাড়াও", "ব্রাইটনেস বাড়াও").any { c.contains(it) } ->
-            setBrightness(context, 80)
-        listOf("decrease brightness", "brightness down", "উজ্জ্বলতা কমাও", "ব্রাইটনেস কমাও").any { c.contains(it) } ->
-            setBrightness(context, 30)
-        listOf("increase volume", "volume up", "ভলিউম বাড়াও", "শব্দ বাড়াও").any { c.contains(it) } ->
-            adjustVolume(context, true)
-        listOf("decrease volume", "volume down", "ভলিউম কমাও", "শব্দ কমাও").any { c.contains(it) } ->
-            adjustVolume(context, false)
+        listOf("increase brightness", "brightness up", "উজ্জ্বলতা বাড়াও", "ব্রাইটনেস বাড়াও").any { c.contains(it) } -> setBrightness(context, 80)
+        listOf("decrease brightness", "brightness down", "উজ্জ্বলতা কমাও", "ব্রাইটনেস কমাও").any { c.contains(it) } -> setBrightness(context, 30)
+        listOf("increase volume", "volume up", "ভলিউম বাড়াও", "শব্দ বাড়াও").any { c.contains(it) } -> adjustVolume(context, true)
+        listOf("decrease volume", "volume down", "ভলিউম কমাও", "শব্দ কমাও").any { c.contains(it) } -> adjustVolume(context, false)
         listOf("turn on flash", "flashlight on", "torch on", "ফ্ল্যাশ জ্বালাও", "টর্চ জ্বালাও").any { c.contains(it) } -> {
             torchCallback(true); setTorch(context, true)
         }
         listOf("turn off flash", "flashlight off", "torch off", "ফ্ল্যাশ বন্ধ", "টর্চ বন্ধ").any { c.contains(it) } -> {
             torchCallback(false); setTorch(context, false)
         }
-        listOf("silent mode", "turn on silent", "সাইলেন্ট মোড চালু", "নীরব মোড চালু").any { c.contains(it) } ->
-            openSoundSettings(context)
-        listOf("wifi", "wi-fi", "ওয়াইফাই").any { c.contains(it) } ->
-            openPanel(context, "android.settings.panel.action.INTERNET_CONNECTIVITY")
-        else -> "I heard: \"$raw\". This command isn't supported in this starter version yet."
+        listOf("silent mode", "turn on silent", "সাইলেন্ট মোড চালু", "নীরব মোড চালু").any { c.contains(it) } -> openSoundSettings(context)
+        listOf("wifi", "wi-fi", "ওয়াইফাই").any { c.contains(it) } -> openPanel(context, "android.settings.panel.action.INTERNET_CONNECTIVITY")
+        else -> "I heard: \"$raw\". This command isn't supported yet."
     }
+}
+
+private fun findContact(context: Context, spokenName: String): ContactMatch? {
+    val requested = spokenName.trim().lowercase(Locale.ROOT)
+    val matches = mutableListOf<ContactMatch>()
+    val cursor: Cursor? = context.contentResolver.query(
+        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+        arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        ),
+        null, null,
+        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+    )
+    cursor?.use {
+        val nameIndex = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+        val numberIndex = it.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+        while (it.moveToNext()) {
+            val name = it.getString(nameIndex) ?: continue
+            val number = it.getString(numberIndex) ?: continue
+            if (name.lowercase(Locale.ROOT).contains(requested)) matches.add(ContactMatch(name, number))
+        }
+    }
+    val unique = matches.distinctBy { it.phone }
+    return if (unique.size == 1) unique.first() else null
+}
+
+private fun openDialer(context: Context, phone: String): String {
+    return try {
+        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(phone)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        "Opened the dialer. Review the number and tap Call when ready."
+    } catch (_: Exception) { "Couldn't open the phone dialer." }
+}
+
+private fun openWhatsApp(context: Context, phone: String, message: String): String {
+    val digits = phone.filter { it.isDigit() || it == '+' }.replace("+", "")
+    if (digits.isBlank()) return "The saved phone number is invalid."
+    return try {
+        val uri = Uri.parse("https://wa.me/$digits?text=${Uri.encode(message)}")
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        "Opened WhatsApp with your message. Review it and tap Send yourself."
+    } catch (_: Exception) { "Couldn't open WhatsApp. Make sure it is installed." }
 }
 
 private fun setBrightness(context: Context, percent: Int): String {
@@ -187,19 +300,16 @@ private fun setBrightness(context: Context, percent: Int): String {
 
 private fun adjustVolume(context: Context, up: Boolean): String {
     val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    audio.adjustStreamVolume(
-        AudioManager.STREAM_MUSIC,
-        if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
-        AudioManager.FLAG_SHOW_UI
-    )
+    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
     return if (up) "Media volume increased." else "Media volume decreased."
 }
 
 private fun setTorch(context: Context, enabled: Boolean): String {
     return try {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val cameraId = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
-            ?: return "No available flashlight was found."
+        val cameraId = manager.cameraIdList.firstOrNull {
+            manager.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: return "No available flashlight was found."
         manager.setTorchMode(cameraId, enabled)
         if (enabled) "Flashlight turned on." else "Flashlight turned off."
     } catch (_: Exception) { "Couldn't control the flashlight. Check camera permission and try again." }
